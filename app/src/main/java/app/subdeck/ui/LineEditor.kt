@@ -63,6 +63,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.filled.Comment
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import app.subdeck.core.ActorCodes
 import app.subdeck.EditorViewModel
 import app.subdeck.core.Actors
 import app.subdeck.core.AssTime
@@ -104,15 +110,15 @@ fun LineEditor(vm: EditorViewModel, modifier: Modifier = Modifier, compact: Bool
         val cursor = if (en > s) en + open.length + close.length else s + open.length
         setTfv(TextFieldValue(newText, TextRange(cursor)))
     }
+    var actorFocused by remember { mutableStateOf(false) }
     val splitPos = tfv.selection.start.takeIf { it in 1 until tfv.text.length }
 
     Column(modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!compact) {
-            TimingCard(vm, e)
-            MetaRow(vm, e)
-        }
+        if (!compact) TimingCard(vm, e)
+        MetaRow(vm, e, onActorFocus = { actorFocused = it })
+        if (actorFocused) ActorSuggestions(vm, e)
         TextBox(tfv, ::setTfv, e.isComment)
-        if (compact) TagRow(::insert) { setTfv(TextFieldValue(OverrideTags.strip(tfv.text, "\\N").replace(Regex("""\{[^}]*\}"""), ""))) }
+        if (compact && !actorFocused) TagRow(::insert) { setTfv(TextFieldValue(OverrideTags.strip(tfv.text, "\\N").replace(Regex("""\{[^}]*\}"""), ""))) }
         else ActionRow(vm, splitPos)
     }
 }
@@ -259,18 +265,18 @@ fun TimeEditDialog(title: String, initial: Long, onDismiss: () -> Unit, onConfir
 // ---------------------------------------------------------------- стиль / актёр / комментарий
 
 @Composable
-private fun MetaRow(vm: EditorViewModel, e: SubEvent) {
+private fun MetaRow(vm: EditorViewModel, e: SubEvent, onActorFocus: (Boolean) -> Unit) {
     var styleMenu by remember { mutableStateOf(false) }
-    var actorSheet by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
             AssistChip(
                 onClick = { styleMenu = true },
-                label = { Text(e.style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) },
+                label = { Text(e.style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp)) },
                 leadingIcon = { Icon(Icons.Default.Style, null, Modifier.size(18.dp)) },
             )
             DropdownMenu(expanded = styleMenu, onDismissRequest = { styleMenu = false }) {
@@ -279,28 +285,96 @@ private fun MetaRow(vm: EditorViewModel, e: SubEvent) {
                 }
             }
         }
-        val actor = e.actor.trim()
-        AssistChip(
-            onClick = { actorSheet = true },
-            label = {
-                Text(
-                    actor.ifEmpty { "Актёр" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (actor.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                )
-            },
-            leadingIcon = {
-                if (actor.isEmpty()) Icon(Icons.Default.Person, null, Modifier.size(18.dp))
-                else Box(Modifier.size(10.dp).background(Color(Actors.colorFor(Actors.primaryOf(actor))), CircleShape))
-            },
-            colors = AssistChipDefaults.assistChipColors(),
-        )
-        FilterChip(
-            selected = e.isComment,
-            onClick = { vm.toggleComment(setOf(e.id)) },
-            label = { Text("Комментарий") },
-        )
+        ActorInlineField(vm, e, Modifier.weight(1f), onActorFocus)
+        IconToggleButton(
+            checked = e.isComment,
+            onCheckedChange = { vm.toggleComment(setOf(e.id)) },
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = cs.secondaryContainer, checkedContentColor = cs.onSecondaryContainer,
+                contentColor = cs.onSurfaceVariant,
+            ),
+        ) { Icon(Icons.AutoMirrored.Filled.Comment, if (e.isComment) "Комментарий: да" else "Комментарий: нет") }
     }
-    if (actorSheet) ActorPickerSheet(vm, setOf(e.id), current = e.actor) { actorSheet = false }
+}
+
+/** Поле актёра прямо в редакторе. «Ввод» на клавиатуре — следующая строка, курсор остаётся здесь. */
+@Composable
+private fun ActorInlineField(vm: EditorViewModel, e: SubEvent, modifier: Modifier, onFocus: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var text by remember(e.id) { mutableStateOf(TextFieldValue(e.actor, TextRange(e.actor.length))) }
+    LaunchedEffect(e.actor) { if (e.actor != text.text) text = TextFieldValue(e.actor, TextRange(e.actor.length)) }
+    val actor = text.text.trim()
+    BasicTextField(
+        value = text,
+        onValueChange = { v -> text = v; if (v.text != e.actor) vm.setActor(e.id, v.text) },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface),
+        cursorBrush = SolidColor(cs.primary),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { vm.move(1) }),
+        modifier = modifier.heightIn(min = 40.dp).onFocusChanged { onFocus(it.isFocused) },
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                    .background(cs.surfaceContainerHigh, MaterialTheme.shapes.small)
+                    .border(1.dp, cs.outlineVariant, MaterialTheme.shapes.small)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (actor.isEmpty()) Icon(Icons.Default.Person, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                else Box(Modifier.size(10.dp).background(Color(Actors.colorFor(Actors.primaryOf(actor))), CircleShape))
+                Box(Modifier.padding(start = 8.dp).weight(1f)) {
+                    if (text.text.isEmpty()) Text("Актёр", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    inner()
+                }
+            }
+        },
+    )
+}
+
+/** Подсказки для поля актёра: подходят к последнему набранному имени. */
+@Composable
+private fun ActorSuggestions(vm: EditorViewModel, e: SubEvent) {
+    val all = remember(vm.doc) { Actors.names(vm.doc) }
+    val field = e.actor
+    val cut = field.indexOfLast { it in ";,/+&" }
+    val prefix = if (cut >= 0) field.substring(0, cut + 1).trimEnd() + " " else ""
+    val token = (if (cut >= 0) field.substring(cut + 1) else field).trim()
+    val present = ActorCodes.tokens(field).toSet()
+    val items = all.filter { n ->
+        (n !in present || n == token) && (token.isEmpty() || n.contains(token, ignoreCase = true)) && n != token
+    }.sortedBy { if (it.startsWith(token, ignoreCase = true)) 0 else 1 }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (items.isEmpty() && token.isNotEmpty()) {
+            Text("новый актёр «$token»", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp))
+        }
+        items.forEach { n ->
+            Row(
+                Modifier.heightIn(min = 34.dp)
+                    .background(Color(Actors.colorFor(n)).copy(alpha = 0.18f), MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button) { vm.setActor(e.id, prefix + n) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(8.dp).background(Color(Actors.colorFor(n)), CircleShape))
+                Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+        if (field.isNotBlank() && !field.trimEnd().endsWith(";")) {
+            // добавить ещё одного актёра в эту реплику
+            Box(
+                Modifier.heightIn(min = 34.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button) { vm.setActor(e.id, field.trimEnd() + "; ") }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("+ ещё актёр", style = MaterialTheme.typography.labelLarge) }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- текст
