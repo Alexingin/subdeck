@@ -37,7 +37,7 @@ jobs:
             echo "SUBDECK_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "Подпись: ключ из секретов"
           else
-            echo "::warning::Секреты KEYSTORE_B64/KEYSTORE_PASSWORD не заданы — подпись тестовым ключом из репозитория"
+            echo "::warning::Секреты KEYSTORE_B64/KEYSTORE_PASSWORD не заданы — подпись отладочным ключом (обновление поверх не встанет)"
           fi
 
       - name: Build

@@ -18,22 +18,16 @@ android {
     }
 
     // Ключ подписи берётся из секретов GitHub (KEYSTORE_B64 / KEYSTORE_PASSWORD), см. build.yml.
-    // Без них (локальная сборка) используется старый тестовый ключ из репозитория.
+    // Без них (локальная сборка) APK подписывается стандартным отладочным ключом Android Studio.
+    val releaseKeystore = System.getenv("SUBDECK_KEYSTORE")
+    val releasePassword = System.getenv("SUBDECK_KEYSTORE_PASSWORD")
+    val hasReleaseKey = !releaseKeystore.isNullOrEmpty() && !releasePassword.isNullOrEmpty()
     signingConfigs {
-        create("shared") {
-            val ks = System.getenv("SUBDECK_KEYSTORE")
-            val pw = System.getenv("SUBDECK_KEYSTORE_PASSWORD")
-            if (!ks.isNullOrEmpty() && !pw.isNullOrEmpty()) {
-                storeFile = file(ks)
-                storePassword = pw
-                keyAlias = "subdeck"
-                keyPassword = pw
-            } else {
-                storeFile = file("subdeck.keystore")
-                storePassword = "subdeck123"
-                keyAlias = "subdeck"
-                keyPassword = "subdeck123"
-            }
+        if (hasReleaseKey) create("shared") {
+            storeFile = file(releaseKeystore!!)
+            storePassword = releasePassword
+            keyAlias = "subdeck"
+            keyPassword = releasePassword
         }
     }
 
@@ -42,11 +36,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = signingConfigs.findByName("shared") ?: signingConfigs.getByName("debug")
         }
         debug {
             applicationIdSuffix = ".debug"
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = signingConfigs.findByName("shared") ?: signingConfigs.getByName("debug")
         }
     }
 
