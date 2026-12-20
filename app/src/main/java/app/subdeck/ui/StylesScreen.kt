@@ -77,6 +77,7 @@ fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
     var deleting by remember { mutableStateOf<String?>(null) }
     var fontsVersion by remember { mutableIntStateOf(0) }
     val usage = remember(vm.doc) { vm.doc.events.groupingBy { it.style }.eachCount() }
+    val userFonts = remember(fontsVersion, vm.message) { vm.fonts.userFamilies() }
 
     Scaffold(
         topBar = {
@@ -146,7 +147,7 @@ fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
                     )
                 }
             }
-            items(remember(fontsVersion, vm.message) { vm.fonts.userFamilies() }, key = { "font:" + it.second }) { (name, file) ->
+            items(userFonts, key = { "font:" + it.second }) { (name, file) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f))
                     IconButton(onClick = { vm.fonts.delete(file); fontsVersion++ }) { Icon(Icons.Default.Delete, "Удалить шрифт") }

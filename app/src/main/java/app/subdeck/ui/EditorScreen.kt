@@ -85,11 +85,12 @@ fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit)
     ) { pad ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(pad).imePadding()) {
             val landscape = maxWidth > maxHeight
+            val h = maxHeight
             if (landscape) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1.1f).fillMaxSize().verticalScroll(rememberScrollState())) {
                         if (vm.videoVisible) {
-                            VideoSurface(vm, maxHeight = maxHeight * 0.6f)
+                            VideoSurface(vm, maxHeight = h * 0.6f)
                             PlayerControls(vm)
                         }
                         LineEditor(vm)
@@ -103,7 +104,7 @@ fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit)
             } else {
                 Column(Modifier.fillMaxSize()) {
                     if (vm.videoVisible) {
-                        VideoSurface(vm, maxHeight = maxHeight * 0.32f)
+                        VideoSurface(vm, maxHeight = h * 0.32f)
                         PlayerControls(vm)
                     }
                     LineEditor(vm)
