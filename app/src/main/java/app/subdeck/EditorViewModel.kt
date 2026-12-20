@@ -70,6 +70,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     var recent by mutableStateOf(prefs.recent()); private set
 
+    /** Проигрывать строку целиком при её выборе в списке / переходе ↑↓. */
+    var autoPlayOnSelect by mutableStateOf(prefs.autoPlayOnSelect); private set
+    fun toggleAutoPlayOnSelect() {
+        autoPlayOnSelect = !autoPlayOnSelect
+        prefs.autoPlayOnSelect = autoPlayOnSelect
+        message = if (autoPlayOnSelect) "Автопроигрывание строки при выборе: включено" else "Автопроигрывание выключено"
+    }
+
     var timingExpanded by mutableStateOf(prefs.timingExpanded); private set
     fun toggleTiming() { timingExpanded = !timingExpanded; prefs.timingExpanded = timingExpanded }
 
@@ -178,7 +186,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (currentId != id) history.breakCoalescing()
         currentId = id
         if (selection.isNotEmpty() && id !in selection) selection = emptySet()
-        if (seek) doc.events.firstOrNull { it.id == id }?.let { seekTo(it.start, pause = true) }
+        val e = doc.events.firstOrNull { it.id == id } ?: return
+        if (autoPlayOnSelect && hasVideo) playRange(e.start, e.end)
+        else if (seek) seekTo(e.start, pause = true)
     }
 
     fun toggleSelect(id: Long) {

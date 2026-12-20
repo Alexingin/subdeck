@@ -43,6 +43,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("qa_autoplay", false)
         set(v) = sp.edit().putBoolean("qa_autoplay", v).apply()
 
+    var autoPlayOnSelect: Boolean
+        get() = sp.getBoolean("autoplay_on_select", false)
+        set(v) = sp.edit().putBoolean("autoplay_on_select", v).apply()
+
     var timingExpanded: Boolean
         get() = sp.getBoolean("timing_expanded", true)
         set(v) = sp.edit().putBoolean("timing_expanded", v).apply()

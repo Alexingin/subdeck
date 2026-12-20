@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -219,6 +221,18 @@ fun PlayerControls(vm: EditorViewModel, modifier: Modifier = Modifier) {
         IconButton(onClick = { vm.stepFrames(1) }, enabled = vm.hasVideo) { Icon(Icons.Default.SkipNext, "Кадр вперёд") }
         IconButton(onClick = { vm.playCurrentLine() }, enabled = vm.hasVideo && vm.current != null) {
             Icon(Icons.Default.PlayCircleOutline, "Проиграть строку")
+        }
+        // переключатель: проигрывать строку сразу при выборе
+        IconToggleButton(
+            checked = vm.autoPlayOnSelect,
+            onCheckedChange = { vm.toggleAutoPlayOnSelect() },
+            enabled = vm.hasVideo,
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.PlaylistPlay, "Автопроигрывание строки при выборе")
         }
         Text(
             AssTime.format(vm.positionMs), style = Mono.medium,
