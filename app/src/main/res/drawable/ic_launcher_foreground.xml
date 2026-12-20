@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- экран -->
+    <path android:fillColor="#FF0F1626"
+        android:pathData="M28,34h52a4,4 0,0 1,4 4v32a4,4 0,0 1,-4 4h-52a4,4 0,0 1,-4 -4v-32a4,4 0,0 1,4 -4z" />
+    <!-- строки субтитров -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M36,58h36a2.5,2.5 0,0 1,0 5h-36a2.5,2.5 0,0 1,0 -5z" />
+    <path android:fillColor="#FFFFC857"
+        android:pathData="M42,66h24a2.5,2.5 0,0 1,0 5h-24a2.5,2.5 0,0 1,0 -5z" />
+    <!-- play -->
+    <path android:fillColor="#FF6FA8FF" android:pathData="M49,40l12,7l-12,7z" />
+</vector>
