@@ -1,6 +1,9 @@
 package app.subdeck.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Comment
@@ -50,19 +53,21 @@ import app.subdeck.core.SubFormat
 
 private enum class EditorDialog { NONE, SHIFT, FIND, PROPS, ASSIGN_ACTOR, PICK_STYLE }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit) {
     var dialog by remember { mutableStateOf(EditorDialog.NONE) }
     var menuOpen by remember { mutableStateOf(false) }
 
+    val imeVisible = WindowInsets.isImeVisible
     Scaffold(
+        contentWindowInsets = screenInsets(),
         topBar = {
             if (vm.selection.isNotEmpty()) {
                 SelectionBar(vm, onAssignActor = { dialog = EditorDialog.ASSIGN_ACTOR }, onPickStyle = { dialog = EditorDialog.PICK_STYLE })
             } else {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, "Закрыть") } },
+                    navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Закрыть") } },
                     title = {
                         Text(
                             (if (vm.dirty) "• " else "") + vm.fileName,
@@ -93,7 +98,7 @@ fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit)
                             VideoSurface(vm, maxHeight = h * 0.6f)
                             PlayerControls(vm)
                         }
-                        LineEditor(vm)
+                        LineEditor(vm, compact = imeVisible)
                     }
                     VerticalDivider()
                     Column(Modifier.weight(1f).fillMaxSize()) {
@@ -104,11 +109,11 @@ fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit)
             } else {
                 Column(Modifier.fillMaxSize()) {
                     if (vm.videoVisible) {
-                        VideoSurface(vm, maxHeight = h * 0.32f)
-                        PlayerControls(vm)
+                        VideoSurface(vm, maxHeight = h * if (imeVisible) 0.22f else 0.3f)
+                        if (!imeVisible) PlayerControls(vm)
                     }
-                    LineEditor(vm)
-                    HorizontalDivider()
+                    LineEditor(vm, Modifier.padding(top = 8.dp, bottom = 4.dp), compact = imeVisible)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     FilterBar(vm)
                     LineGrid(vm, Modifier.weight(1f))
                 }
@@ -120,7 +125,7 @@ fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit)
         EditorDialog.SHIFT -> ShiftDialog(vm) { dialog = EditorDialog.NONE }
         EditorDialog.FIND -> FindReplaceDialog(vm) { dialog = EditorDialog.NONE }
         EditorDialog.PROPS -> ScriptPropertiesDialog(vm) { dialog = EditorDialog.NONE }
-        EditorDialog.ASSIGN_ACTOR -> AssignActorDialog(vm) { dialog = EditorDialog.NONE }
+        EditorDialog.ASSIGN_ACTOR -> ActorPickerSheet(vm, vm.targetIds(), current = "") { dialog = EditorDialog.NONE }
         EditorDialog.PICK_STYLE -> StylePickDialog(vm) { dialog = EditorDialog.NONE }
         EditorDialog.NONE -> {}
     }
@@ -166,9 +171,6 @@ private fun EditorMenu(
     var sortOpen by remember { mutableStateOf(false) }
     DropdownMenu(expanded = open, onDismissRequest = { onDismiss(); sortOpen = false }) {
         if (!sortOpen) {
-            MenuItem("Актёры…", onDismiss) { vm.screen = Screen.ACTORS }
-            MenuItem("Распред…", onDismiss) { vm.screen = Screen.DISTRIBUTION }
-            MenuItem("Стили и шрифты…", onDismiss) { vm.screen = Screen.STYLES }
             MenuItem("Сдвиг времени…", onDismiss) { onDialog(EditorDialog.SHIFT) }
             MenuItem("Найти и заменить…", onDismiss) { onDialog(EditorDialog.FIND) }
             MenuItem("Свойства скрипта…", onDismiss) { onDialog(EditorDialog.PROPS) }

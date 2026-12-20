@@ -80,9 +80,9 @@ fun ActorsScreen(vm: EditorViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
 
     Scaffold(
+        contentWindowInsets = screenInsets(),
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { vm.screen = Screen.EDITOR }) { Icon(Icons.Default.ArrowBack, "Назад") } },
                 title = { Text("Актёры (${actors.size})") },
                 actions = {
                     IconButton(onClick = { shareDistribution(context, vm) }) { Icon(Icons.Default.Share, "Поделиться распредом") }

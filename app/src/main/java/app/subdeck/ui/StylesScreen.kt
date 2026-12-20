@@ -80,9 +80,9 @@ fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
     val userFonts = remember(fontsVersion, vm.message) { vm.fonts.userFamilies() }
 
     Scaffold(
+        contentWindowInsets = screenInsets(),
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { vm.screen = Screen.EDITOR }) { Icon(Icons.Default.ArrowBack, "Назад") } },
                 title = { Text("Стили") },
                 actions = {
                     IconButton(onClick = {

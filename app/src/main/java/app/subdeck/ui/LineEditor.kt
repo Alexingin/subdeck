@@ -1,34 +1,49 @@
 package app.subdeck.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallMerge
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CallMerge
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,25 +52,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.subdeck.EditorViewModel
 import app.subdeck.core.Actors
+import app.subdeck.core.AssTime
 import app.subdeck.core.OverrideTags
 import app.subdeck.core.SubEvent
+import app.subdeck.ui.theme.Mono
+import app.subdeck.ui.theme.StudioColors
 
+/**
+ * Панель правки текущей строки.
+ * [compact] — режим с открытой клавиатурой: прячем блок таймингов, остаётся текст.
+ */
 @Composable
-fun LineEditor(vm: EditorViewModel, modifier: Modifier = Modifier) {
+fun LineEditor(vm: EditorViewModel, modifier: Modifier = Modifier, compact: Boolean = false) {
     val e = vm.current
     if (e == null) {
-        Box(modifier.fillMaxWidth().padding(16.dp)) { Text("Нет строк. Нажмите «+», чтобы добавить.") }
+        Box(modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Нет строк. Нажмите «+», чтобы добавить.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         return
     }
-    // Состояние поля текста привязано к строке; внешние изменения (undo, замена) подтягиваем.
+    // Состояние поля привязано к строке; внешние изменения (undo, замена) подтягиваем.
     var tfv by remember(e.id) { mutableStateOf(TextFieldValue(e.text, TextRange(e.text.length))) }
     LaunchedEffect(e.text) {
         if (e.text != tfv.text) {
@@ -67,8 +96,6 @@ fun LineEditor(vm: EditorViewModel, modifier: Modifier = Modifier) {
         tfv = v
         if (v.text != e.text) vm.setText(e.id, v.text)
     }
-
-    /** Вставка/обёртка тегом по курсору или выделению. */
     fun insert(open: String, close: String = "") {
         val t = tfv.text
         val s = tfv.selection.min
@@ -77,111 +104,278 @@ fun LineEditor(vm: EditorViewModel, modifier: Modifier = Modifier) {
         val cursor = if (en > s) en + open.length + close.length else s + open.length
         setTfv(TextFieldValue(newText, TextRange(cursor)))
     }
+    val splitPos = tfv.selection.start.takeIf { it in 1 until tfv.text.length }
 
-    Column(modifier.padding(horizontal = 8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TimeField("Начало", e.start, { vm.setStart(e.id, it) }, Modifier.weight(1f))
-            TimeField("Конец", e.end, { vm.setEnd(e.id, it) }, Modifier.weight(1f))
-            TimeField("Длит.", e.duration, { vm.setDuration(e.id, it) }, Modifier.weight(1f))
+    Column(modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!compact) {
+            TimingCard(vm, e)
+            MetaRow(vm, e)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            DropdownField(
-                "Стиль", e.style, vm.doc.styles.map { it.name }, { it },
-                { vm.setStyleFor(setOf(e.id), it) }, Modifier.weight(1f),
-            )
-            ActorField(vm, e, Modifier.weight(1f))
-        }
-        OutlinedTextField(
-            value = tfv,
-            onValueChange = { setTfv(it) },
-            label = { Text(if (e.isComment) "Комментарий" else "Текст") },
-            textStyle = TextStyle(fontSize = 16.sp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 160.dp),
-        )
-        // Быстрые теги
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val cps = OverrideTags.cps(e)
-            Text(
-                "CPS ${"%.1f".format(cps)}",
-                color = when { cps > 21 -> Color(0xFFFF6B6B); cps > 17 -> Color(0xFFFFC857); else -> MaterialTheme.colorScheme.onSurfaceVariant },
-                style = MaterialTheme.typography.labelMedium,
-            )
+        TextBox(tfv, ::setTfv, e.isComment)
+        if (compact) TagRow(::insert) { setTfv(TextFieldValue(OverrideTags.strip(tfv.text, "\\N").replace(Regex("""\{[^}]*\}"""), ""))) }
+        else ActionRow(vm, splitPos)
+    }
+}
+
+// ---------------------------------------------------------------- тайминги
+
+@Composable
+private fun TimingCard(vm: EditorViewModel, e: SubEvent) {
+    var editing by remember { mutableStateOf<String?>(null) } // "start" | "end" | "dur"
+    val frame = vm.frameStepMs
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+        if (!vm.timingExpanded) {
+            // свёрнутый вид: одна строка
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Развернуть тайминги") { vm.toggleTiming() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(AssTime.format(e.start), style = Mono.medium, modifier = Modifier.clickable { editing = "start" })
+                Text("  →  ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(AssTime.format(e.end), style = Mono.medium, modifier = Modifier.clickable { editing = "end" })
+                Text(
+                    "   " + "%.2f".format(e.duration / 1000.0) + " с",
+                    style = Mono.medium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            TimeRow("Начало", e.start, onEdit = { editing = "start" }, onNudge = { vm.nudgeStart(it) }, frame = frame,
+                fromVideo = if (vm.hasVideo) ({ vm.setStartFromVideo() }) else null)
+            TimeRow("Конец", e.end, onEdit = { editing = "end" }, onNudge = { vm.nudgeEnd(it) }, frame = frame,
+                fromVideo = if (vm.hasVideo) ({ vm.setEndFromVideo() }) else null)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = e.isComment, onCheckedChange = { vm.toggleComment(setOf(e.id)) })
-                Text("Коммент.", style = MaterialTheme.typography.labelMedium)
+                Text("Длит.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    AssTime.format(e.duration).removePrefix("0:").removePrefix("00:"),
+                    style = Mono.medium,
+                    modifier = Modifier.padding(start = 8.dp).clickable(role = Role.Button) { editing = "dur" }.padding(4.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                val cps = OverrideTags.cps(e)
+                Text(
+                    "CPS ${"%.1f".format(cps)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when { cps > 21 -> StudioColors.bad; cps > 17 -> StudioColors.warn; else -> MaterialTheme.colorScheme.onSurfaceVariant },
+                )
+                IconButton(onClick = { vm.toggleTiming() }) {
+                    Icon(Icons.Default.KeyboardArrowUp, "Свернуть тайминги", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            AssistChip(onClick = { insert("\\N") }, label = { Text("\\N") })
-            AssistChip(onClick = { insert("{\\i1}", "{\\i0}") }, label = { Text("курсив") })
-            AssistChip(onClick = { insert("{\\b1}", "{\\b0}") }, label = { Text("жирный") })
-            AssistChip(onClick = { insert("{\\u1}", "{\\u0}") }, label = { Text("подч.") })
-            AssistChip(onClick = { insert("{\\an8}") }, label = { Text("\\an8 вверх") })
-            AssistChip(onClick = { insert("{\\fad(200,200)}") }, label = { Text("\\fad") })
-            AssistChip(onClick = { setTfv(TextFieldValue(OverrideTags.strip(tfv.text, "\\N").replace(Regex("""\{[^}]*\}"""), ""))) }, label = { Text("убрать теги") })
         }
-        HorizontalDivider()
-        // Команды над строками
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
+    }
+    editing?.let { which ->
+        val (title, value) = when (which) {
+            "start" -> "Начало" to e.start
+            "end" -> "Конец" to e.end
+            else -> "Длительность" to e.duration
+        }
+        TimeEditDialog(title, value, onDismiss = { editing = null }) { v ->
+            when (which) {
+                "start" -> vm.setStart(e.id, v)
+                "end" -> vm.setEnd(e.id, v)
+                else -> vm.setDuration(e.id, v)
+            }
+            editing = null
+        }
+    }
+}
+
+@Composable
+private fun TimeRow(
+    label: String, ms: Long, onEdit: () -> Unit, onNudge: (Long) -> Unit, frame: Long, fromVideo: (() -> Unit)?,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Изменить время", onClick = onEdit)
+                .padding(vertical = 2.dp),
         ) {
-            IconButton(onClick = { vm.move(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Предыдущая") }
-            IconButton(onClick = { vm.move(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Следующая") }
-            IconButton(onClick = { vm.playCurrentLine() }, enabled = vm.hasVideo) { Icon(Icons.Default.PlayCircle, "Проиграть строку") }
-            SmallTextButton("Нач.←видео", enabled = vm.hasVideo) { vm.setStartFromVideo() }
-            SmallTextButton("Кон.←видео", enabled = vm.hasVideo) { vm.setEndFromVideo() }
-            IconButton(onClick = { vm.addLineAfter() }) { Icon(Icons.Default.Add, "Добавить строку") }
-            SmallTextButton("+ на видео", enabled = vm.hasVideo) { vm.addLineAtVideo() }
-            IconButton(onClick = { vm.splitCurrent(tfv.selection.start.takeIf { it in 1 until tfv.text.length }, atVideo = false) }) {
-                Icon(Icons.Default.ContentCut, "Разделить по курсору")
-            }
-            SmallTextButton("Разрез по видео", enabled = vm.hasVideo) {
-                vm.splitCurrent(tfv.selection.start.takeIf { it in 1 until tfv.text.length }, atVideo = true)
-            }
-            IconButton(onClick = { vm.mergeSelected() }) { Icon(Icons.Default.CallMerge, "Склеить") }
-            SmallTextButton("Стык со след.") { vm.linkToNext() }
-            IconButton(onClick = { vm.duplicateSelected() }) { Icon(Icons.Default.ContentCopy, "Дублировать") }
-            IconButton(onClick = { vm.deleteSelected() }) { Icon(Icons.Default.Delete, "Удалить") }
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(AssTime.format(ms), style = Mono.large, maxLines = 1)
         }
+        NudgeButton("−100") { onNudge(-100) }
+        NudgeButton("−к") { onNudge(-frame) }
+        if (fromVideo != null) {
+            Box(
+                Modifier.padding(horizontal = 2.dp).size(width = 42.dp, height = 40.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button, onClickLabel = "$label по кадру видео", onClick = fromVideo),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Download, "$label по кадру видео", tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp)) }
+        }
+        NudgeButton("+к") { onNudge(frame) }
+        NudgeButton("+100") { onNudge(100) }
     }
 }
 
 @Composable
-fun SmallTextButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    androidx.compose.material3.TextButton(onClick = onClick, enabled = enabled) {
-        Text(text, style = MaterialTheme.typography.labelMedium)
-    }
+private fun NudgeButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(horizontal = 2.dp).size(width = 42.dp, height = 40.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.labelMedium) }
 }
 
 @Composable
-private fun ActorField(vm: EditorViewModel, e: SubEvent, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
-    var text by remember(e.id) { mutableStateOf(e.actor) }
-    LaunchedEffect(e.actor) { if (e.actor != text) text = e.actor }
-    Box(modifier) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it; vm.setActor(e.id, it) },
-            label = { Text("Актёр") },
-            singleLine = true,
-            trailingIcon = {
-                IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, "Список актёров") }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val names = Actors.names(vm.doc)
-            if (names.isEmpty()) DropdownMenuItem(text = { Text("Актёров пока нет") }, onClick = { open = false })
-            names.forEach { n ->
-                DropdownMenuItem(
-                    text = { Text(n, color = Color(Actors.colorFor(n))) },
-                    onClick = { open = false; text = n; vm.setActor(e.id, n) },
+fun TimeEditDialog(title: String, initial: Long, onDismiss: () -> Unit, onConfirm: (Long) -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(AssTime.format(initial), TextRange(0, AssTime.format(initial).length))) }
+    val parsed = parseTimeInput(text.text)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    isError = parsed == null,
+                    textStyle = Mono.large,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { parsed?.let(onConfirm) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                Text(
+                    if (parsed != null) "= " + AssTime.format(parsed) + "   ·   цифрами: 12345 → 0:01:23.45"
+                    else "Не похоже на время",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            if (e.actor.isNotEmpty()) DropdownMenuItem(text = { Text("— очистить —") }, onClick = { open = false; text = ""; vm.setActor(e.id, "") })
+        },
+        confirmButton = { TextButton(enabled = parsed != null, onClick = { parsed?.let(onConfirm) }) { Text("Готово") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+// ---------------------------------------------------------------- стиль / актёр / комментарий
+
+@Composable
+private fun MetaRow(vm: EditorViewModel, e: SubEvent) {
+    var styleMenu by remember { mutableStateOf(false) }
+    var actorSheet by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            AssistChip(
+                onClick = { styleMenu = true },
+                label = { Text(e.style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) },
+                leadingIcon = { Icon(Icons.Default.Style, null, Modifier.size(18.dp)) },
+            )
+            DropdownMenu(expanded = styleMenu, onDismissRequest = { styleMenu = false }) {
+                vm.doc.styles.forEach { s ->
+                    DropdownMenuItem(text = { Text(s.name) }, onClick = { styleMenu = false; vm.setStyleFor(setOf(e.id), s.name) })
+                }
+            }
+        }
+        val actor = e.actor.trim()
+        AssistChip(
+            onClick = { actorSheet = true },
+            label = {
+                Text(
+                    actor.ifEmpty { "Актёр" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (actor.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            leadingIcon = {
+                if (actor.isEmpty()) Icon(Icons.Default.Person, null, Modifier.size(18.dp))
+                else Box(Modifier.size(10.dp).background(Color(Actors.colorFor(Actors.primaryOf(actor))), CircleShape))
+            },
+            colors = AssistChipDefaults.assistChipColors(),
+        )
+        FilterChip(
+            selected = e.isComment,
+            onClick = { vm.toggleComment(setOf(e.id)) },
+            label = { Text("Комментарий") },
+        )
+    }
+    if (actorSheet) ActorPickerSheet(vm, setOf(e.id), current = e.actor) { actorSheet = false }
+}
+
+// ---------------------------------------------------------------- текст
+
+@Composable
+private fun TextBox(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, isComment: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (isComment) cs.onSurfaceVariant else cs.onSurface),
+        cursorBrush = SolidColor(cs.primary),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 160.dp),
+        decorationBox = { inner ->
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(cs.surfaceContainerHigh, MaterialTheme.shapes.medium)
+                    .border(1.dp, cs.outlineVariant, MaterialTheme.shapes.medium)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                if (value.text.isEmpty()) Text(if (isComment) "Комментарий" else "Текст реплики", color = cs.onSurfaceVariant)
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun TagRow(insert: (String, String) -> Unit, clearTags: () -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TagChip("\\N") { insert("\\N", "") }
+        TagChip("курсив") { insert("{\\i1}", "{\\i0}") }
+        TagChip("жирный") { insert("{\\b1}", "{\\b0}") }
+        TagChip("\\an8 вверх") { insert("{\\an8}", "") }
+        TagChip("\\fad") { insert("{\\fad(200,200)}", "") }
+        TagChip("подчеркн.") { insert("{\\u1}", "{\\u0}") }
+        TagChip("убрать теги", onClick = clearTags)
+    }
+}
+
+@Composable
+private fun TagChip(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 32.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+// ---------------------------------------------------------------- команды
+
+@Composable
+private fun ActionRow(vm: EditorViewModel, splitPos: Int?) {
+    var more by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { vm.move(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Предыдущая строка") }
+        IconButton(onClick = { vm.move(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Следующая строка") }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = { vm.addLineAfter() }) { Icon(Icons.Default.Add, "Добавить строку") }
+        IconButton(onClick = { vm.splitCurrent(splitPos, atVideo = false) }) { Icon(Icons.Default.ContentCut, "Разделить по курсору") }
+        IconButton(onClick = { vm.mergeSelected() }) { Icon(Icons.AutoMirrored.Filled.CallMerge, "Склеить со следующей") }
+        IconButton(onClick = { vm.deleteSelected() }) { Icon(Icons.Default.Delete, "Удалить") }
+        Box {
+            IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreHoriz, "Ещё") }
+            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                DropdownMenuItem(text = { Text("Добавить на кадре видео") }, enabled = vm.hasVideo, onClick = { more = false; vm.addLineAtVideo() })
+                DropdownMenuItem(text = { Text("Разрезать по кадру видео") }, enabled = vm.hasVideo, onClick = { more = false; vm.splitCurrent(splitPos, atVideo = true) })
+                DropdownMenuItem(text = { Text("Стык со следующей") }, onClick = { more = false; vm.linkToNext() })
+                DropdownMenuItem(text = { Text("Дублировать") }, onClick = { more = false; vm.duplicateSelected() })
+            }
         }
     }
 }

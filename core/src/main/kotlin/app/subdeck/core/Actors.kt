@@ -30,6 +30,9 @@ object Actors {
         return counts.map { ActorInfo(it.key, it.value) }
     }
 
+    /** Первый актёр поля («Петров; Сидоров» → «Петров») — для цвета метки. */
+    fun primaryOf(field: String): String = ActorCodes.tokens(field).firstOrNull() ?: field.trim()
+
     fun names(doc: SubtitleDocument): List<String> = list(doc).map { it.name }
 
     fun add(doc: SubtitleDocument, name: String): SubtitleDocument {

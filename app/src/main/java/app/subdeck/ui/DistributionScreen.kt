@@ -72,10 +72,10 @@ fun DistributionScreen(vm: EditorViewModel) {
     val filled = map.values.count { it.isNotBlank() }
 
     Scaffold(
+        contentWindowInsets = screenInsets(),
         topBar = {
             Column {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = { vm.screen = Screen.ACTORS }) { Icon(Icons.Default.ArrowBack, "Назад") } },
                     title = { Text("Распред") },
                     actions = {
                         IconButton(onClick = { shareDistribution(context, vm) }) { Icon(Icons.Default.Share, "Поделиться") }

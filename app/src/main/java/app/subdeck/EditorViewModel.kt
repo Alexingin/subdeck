@@ -61,10 +61,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     var actorFilter by mutableStateOf<String?>(null)
     var message by mutableStateOf<String?>(null)
 
+    /** Сообщение с кнопкой действия (например, «Вернуть»). */
+    data class Snack(val text: String, val action: String, val onAction: () -> Unit)
+    var snack by mutableStateOf<Snack?>(null)
+
     /** Номер «запроса прокрутки» таблицы к текущей строке. */
     var scrollRequest by mutableStateOf(0); private set
 
     var recent by mutableStateOf(prefs.recent()); private set
+
+    var timingExpanded by mutableStateOf(prefs.timingExpanded); private set
+    fun toggleTiming() { timingExpanded = !timingExpanded; prefs.timingExpanded = timingExpanded }
 
     var gridTwoLines by mutableStateOf(prefs.gridTwoLines); private set
     fun setGridTwoLinesPref(v: Boolean) { gridTwoLines = v; prefs.gridTwoLines = v }
@@ -256,6 +263,21 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         currentId = doc.events.getOrNull(firstIdx.coerceAtMost(doc.events.size - 1))?.id
         message = "Удалено строк: ${ids.size}"
     }
+
+    /** Удаление одной строки свайпом — с кнопкой «Вернуть». */
+    fun deleteWithUndo(id: Long) {
+        val idx = doc.eventIndex(id)
+        if (idx < 0) return
+        commit(Tools.delete(doc, setOf(id)))
+        if (currentId == id || currentId == null) currentId = doc.events.getOrNull(idx.coerceAtMost(doc.events.size - 1))?.id
+        selection = selection - id
+        snack = Snack("Строка ${idx + 1} удалена", "Вернуть") { undo() }
+    }
+
+    /** Сдвиг начала/конца текущей строки на [deltaMs]. */
+    fun nudgeStart(deltaMs: Long) { current?.let { setStart(it.id, it.start + deltaMs) } }
+    fun nudgeEnd(deltaMs: Long) { current?.let { setEnd(it.id, it.end + deltaMs) } }
+    val frameStepMs: Long get() = Math.round(frameMs)
 
     fun duplicateSelected() { commit(Tools.duplicate(doc, targetIds())) }
 

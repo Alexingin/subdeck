@@ -2,6 +2,6 @@
     <style name="Theme.SubDeck" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#FF121212</item>
+        <item name="android:windowBackground">#FF0E0F12</item>
     </style>
 </resources>
