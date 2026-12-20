@@ -11,18 +11,10 @@ object ActorCodes {
 
     data class Group(val raw: String, val codes: List<String>, val lineCount: Int)
 
-    /**
-     * Разбивает поле актёра на коды. Разделители — всё, кроме букв и цифр.
-     * Слитное "25" делится на цифры, если такого кода нет, а каждая цифра — известный код.
-     */
-    fun tokens(actor: String, known: Set<String>): List<String> {
-        val raw = actor.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
-        return raw.flatMap { t ->
-            if (t in known) listOf(t)
-            else if (t.length > 1 && t.all { it.isDigit() } && t.all { it.toString() in known }) t.map { it.toString() }
-            else listOf(t)
-        }
-    }
+    /** Разбивает поле актёра на коды. Разделители — пробел, запятая и любые другие не буквы/цифры. "25" — это номер 25. */
+    @Suppress("UNUSED_PARAMETER")
+    fun tokens(actor: String, known: Set<String> = emptySet()): List<String> =
+        actor.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
 
     /** Похоже ли поле на распред номерами (только цифры и разделители). */
     fun isCodeField(actor: String): Boolean {
@@ -30,16 +22,9 @@ object ActorCodes {
         return a.isNotEmpty() && a.any { it.isDigit() } && a.all { it.isDigit() || !it.isLetterOrDigit() }
     }
 
-    /** Одиночные коды (поле состоит из одного токена) — базовый «словарь». */
-    fun baseCodes(doc: SubtitleDocument, extra: Set<String> = emptySet()): Set<String> {
-        val singles = doc.events.mapNotNull { e ->
-            val a = e.actor.trim()
-            if (isCodeField(a)) a.split(Regex("""[^\p{N}]+""")).filter { it.isNotEmpty() }.singleOrNull() else null
-        }.toSet()
-        val digits = (singles + extra).filter { it.length == 1 }.toSet()
-        // «25» — это пара 2+5, если оба номера есть сами по себе; иначе — отдельный номер 25
-        return singles.filter { it.length == 1 || !it.all { c -> c.toString() in digits } }.toSet() + extra
-    }
+    /** Одиночные коды (поле из одного номера). */
+    fun baseCodes(doc: SubtitleDocument, extra: Set<String> = emptySet()): Set<String> =
+        doc.events.mapNotNull { e -> if (isCodeField(e.actor)) tokens(e.actor).singleOrNull() else null }.toSet() + extra
 
     /** Все коды, встречающиеся в строках (включая входящие в пары), с числом строк. */
     fun collect(doc: SubtitleDocument): List<CodeInfo> {
