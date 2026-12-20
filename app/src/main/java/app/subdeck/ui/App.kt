@@ -112,6 +112,10 @@ fun App(vm: EditorViewModel) {
                     BackHandler { vm.screen = Screen.EDITOR }
                     ActorsScreen(vm)
                 }
+                Screen.DISTRIBUTION -> {
+                    BackHandler { vm.screen = Screen.ACTORS }
+                    DistributionScreen(vm)
+                }
                 Screen.QUICK_ASSIGN -> {
                     BackHandler { vm.screen = Screen.ACTORS }
                     QuickAssignScreen(vm)

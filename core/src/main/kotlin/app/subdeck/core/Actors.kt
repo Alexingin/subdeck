@@ -23,8 +23,8 @@ object Actors {
         val counts = LinkedHashMap<String, Int>()
         for (n in stored(doc)) counts[n] = 0
         for (e in doc.events) {
-            val a = e.actor.trim()
-            if (a.isNotEmpty()) counts[a] = (counts[a] ?: 0) + 1
+            // «Петров, Сидоров» — строка засчитывается обоим
+            for (a in ActorCodes.tokens(e.actor)) counts[a] = (counts[a] ?: 0) + 1
         }
         return counts.map { ActorInfo(it.key, it.value) }
     }
@@ -43,7 +43,7 @@ object Actors {
         val n = new.trim()
         if (n.isEmpty() || n == old) return doc
         val order = names(doc).map { if (it == old) n else it }.distinct()
-        val events = doc.events.map { if (it.actor.trim() == old) it.copy(actor = n) else it }
+        val events = doc.events.map { if (ActorCodes.hasActor(it.actor, old)) it.copy(actor = ActorCodes.mapTokens(it.actor) { t -> if (t == old) n else t }) else it }
         return withStored(doc.copy(events = events), order)
     }
 
@@ -55,7 +55,7 @@ object Actors {
 
     /** Удаляет актёра из списка; [clearLines] — также очищает поле у его строк. */
     fun remove(doc: SubtitleDocument, name: String, clearLines: Boolean = true): SubtitleDocument {
-        val events = if (clearLines) doc.events.map { if (it.actor.trim() == name) it.copy(actor = "") else it } else doc.events
+        val events = if (clearLines) doc.events.map { if (ActorCodes.hasActor(it.actor, name)) it.copy(actor = ActorCodes.mapTokens(it.actor) { t -> if (t == name) null else t }) else it } else doc.events
         val d = doc.copy(events = events)
         return withStored(d, names(d).filter { it != name })
     }
@@ -71,8 +71,9 @@ object Actors {
 
     fun assign(doc: SubtitleDocument, ids: Set<Long>, actor: String): SubtitleDocument {
         val a = actor.trim()
-        val d = doc.copy(events = doc.events.map { if (it.id in ids) it.copy(actor = a) else it })
-        return if (a.isEmpty()) d else add(d, a)
+        var r = doc.copy(events = doc.events.map { if (it.id in ids) it.copy(actor = a) else it })
+        for (t in ActorCodes.tokens(a)) r = add(r, t)
+        return r
     }
 
     /** Актёр = имя стиля (для скриптов, где персонажи разведены по стилям). */

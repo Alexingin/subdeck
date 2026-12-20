@@ -167,6 +167,7 @@ private fun EditorMenu(
     DropdownMenu(expanded = open, onDismissRequest = { onDismiss(); sortOpen = false }) {
         if (!sortOpen) {
             MenuItem("Актёры…", onDismiss) { vm.screen = Screen.ACTORS }
+            MenuItem("Распред…", onDismiss) { vm.screen = Screen.DISTRIBUTION }
             MenuItem("Стили и шрифты…", onDismiss) { vm.screen = Screen.STYLES }
             MenuItem("Сдвиг времени…", onDismiss) { onDialog(EditorDialog.SHIFT) }
             MenuItem("Найти и заменить…", onDismiss) { onDialog(EditorDialog.FIND) }

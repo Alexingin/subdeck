@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material3.AlertDialog
@@ -66,7 +67,6 @@ private sealed interface ActorDialog {
     data class Delete(val name: String) : ActorDialog
     data object Extract : ActorDialog
     data object FromStyle : ActorDialog
-    data object Codes : ActorDialog
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -77,14 +77,17 @@ fun ActorsScreen(vm: EditorViewModel) {
     val unassigned = remember(vm.doc) { vm.doc.events.count { !it.isComment && it.actor.isBlank() } }
     val total = remember(vm.doc) { vm.doc.events.count { !it.isComment } }
     val selCount = vm.selection.size
-    val hasCodes = remember(vm.doc) { vm.doc.events.any { app.subdeck.core.ActorCodes.isCodeField(it.actor) } }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { vm.screen = Screen.EDITOR }) { Icon(Icons.Default.ArrowBack, "Назад") } },
                 title = { Text("Актёры (${actors.size})") },
-                actions = { IconButton(onClick = { dialog = ActorDialog.Add }) { Icon(Icons.Default.PersonAdd, "Добавить актёра") } },
+                actions = {
+                    IconButton(onClick = { shareDistribution(context, vm) }) { Icon(Icons.Default.Share, "Поделиться распредом") }
+                    IconButton(onClick = { dialog = ActorDialog.Add }) { Icon(Icons.Default.PersonAdd, "Добавить актёра") }
+                },
             )
         },
     ) { pad ->
@@ -115,8 +118,8 @@ fun ActorsScreen(vm: EditorViewModel) {
                         Icon(Icons.Default.AutoFixHigh, null); Text(" Из текста «Имя: …»")
                     }
                     OutlinedButton(onClick = { dialog = ActorDialog.FromStyle }) { Text("Актёр = имя стиля") }
-                    if (hasCodes) OutlinedButton(onClick = { dialog = ActorDialog.Codes }) {
-                        Icon(Icons.Default.Numbers, null); Text(" Номера → имена (β)")
+                    OutlinedButton(onClick = { vm.screen = Screen.DISTRIBUTION }) {
+                        Icon(Icons.Default.Numbers, null); Text(" Распред: роли → актёры")
                     }
                 }
             }
@@ -152,7 +155,6 @@ fun ActorsScreen(vm: EditorViewModel) {
             )
         }
         ActorDialog.Extract -> ExtractDialog(vm) { dialog = null }
-        ActorDialog.Codes -> CodesDialog(vm) { dialog = null }
         ActorDialog.FromStyle -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("Актёр = имя стиля") },
@@ -263,4 +265,28 @@ private fun ExtractDialog(vm: EditorViewModel, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+}
+
+/** Итог распреда текстом — в Telegram, заметки и т.п. */
+fun distributionText(vm: EditorViewModel): String {
+    val doc = vm.doc
+    val stats = app.subdeck.core.ActorCodes.stats(doc)
+    val sb = StringBuilder()
+    sb.append("Распред: ").append(vm.fileName.substringBeforeLast('.')).append("\n\n")
+    stats.forEach { s ->
+        sb.append(s.name).append(" — ").append(s.total).append(" стр.")
+        if (s.inGroups > 0) sb.append(" (соло ").append(s.solo).append(", в группах ").append(s.inGroups).append(")")
+        sb.append("\n")
+    }
+    val un = app.subdeck.core.ActorCodes.unassignedCount(doc)
+    if (un > 0) sb.append("\nБез актёра — ").append(un).append(" стр.")
+    sb.append("\nВсего реплик: ").append(doc.events.count { !it.isComment })
+    return sb.toString()
+}
+
+fun shareDistribution(context: android.content.Context, vm: EditorViewModel) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_TEXT, distributionText(vm))
+    context.startActivity(android.content.Intent.createChooser(send, "Поделиться распредом"))
 }

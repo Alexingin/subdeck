@@ -209,23 +209,44 @@ class CoreTest {
 class ActorCodesTest {
     private fun doc(vararg actors: String) = SubtitleDocument(events = actors.map { SubEvent(actor = it, text = "t") })
 
-    @Test fun collectAndGroups() {
-        val d = doc("4", "5", "2 5", "25", "1 2 3 4 6", "1", "2", "3", "6", "Иванов", "")
-        assertEquals(listOf("1", "2", "3", "4", "5", "6", "25"), ActorCodes.collect(d).map { it.code })
-        assertEquals(3, ActorCodes.collect(d).first { it.code == "2" }.lineCount)
-        val g = ActorCodes.groups(d)
-        assertEquals(setOf("2 5", "1 2 3 4 6"), g.map { it.raw }.toSet())
+    @Test fun tokens() {
+        assertEquals(listOf("2", "5"), ActorCodes.tokens("2 5"))
         assertEquals(listOf("2", "5"), ActorCodes.tokens("2,5"))
+        assertEquals(listOf("25"), ActorCodes.tokens("25"))
+        assertEquals(listOf("Ли Рок"), ActorCodes.tokens("Ли Рок"))
+        assertEquals(listOf("Наруто", "Саске"), ActorCodes.tokens("Наруто, Саске"))
+        assertEquals(listOf("Наруто", "Саске"), ActorCodes.tokens("Наруто + Саске"))
+        assertEquals("Петров / Саске", ActorCodes.mapTokens("Наруто / Саске") { if (it == "Наруто") "Петров" else it })
+        assertEquals("1 3", ActorCodes.mapTokens("1 2 3") { if (it == "2") null else it })
+    }
+
+    @Test fun collectGroupsStats() {
+        val d = doc("4", "5", "2 5", "25", "1 2 3 4 6", "Наруто", "Наруто, Саске", "")
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "25", "Наруто", "Саске"), ActorCodes.collect(d).map { it.code })
+        assertEquals(setOf("2 5", "1 2 3 4 6", "Наруто, Саске"), ActorCodes.groups(d).map { it.raw }.toSet())
+        val st = ActorCodes.stats(d, mapOf("Наруто" to "Петров", "2" to "Петров"))
+        val p = st.first { it.name == "Петров" }
+        assertEquals(4, p.total); assertEquals(1, p.solo); assertEquals(3, p.inGroups)
+        assertEquals(1, ActorCodes.unassignedCount(d))
     }
 
     @Test fun apply() {
-        val d = doc("4", "2 5", "25", "1 7", "Иванов", "5")
-        val (r, n) = ActorCodes.apply(d, mapOf("2" to "Петров", "5" to "Сидоров", "4" to "Козлов", "1" to "Ли"), " / ")
-        assertEquals(listOf("Козлов", "Петров / Сидоров", "25", "Ли / 7", "Иванов", "Сидоров"), r.events.map { it.actor })
-        assertEquals(4, n)
+        val d = doc("4", "2 5", "25", "1 7", "Наруто, Саске", "5")
+        val (r, n) = ActorCodes.apply(d, mapOf("2" to "Петров", "5" to "Сидоров", "4" to "Козлов", "1" to "Ли", "Наруто" to "Козлов"), " / ")
+        assertEquals(listOf("Козлов", "Петров / Сидоров", "25", "Ли / 7", "Козлов / Саске", "Сидоров"), r.events.map { it.actor })
+        assertEquals(5, n)
         assertEquals("Петров", ActorCodes.load(r)["2"])
         assertTrue(Actors.names(r).containsAll(listOf("Петров", "Сидоров", "Козлов")))
+        assertEquals(2, Actors.list(r).first { it.name == "Козлов" }.lineCount)
         val (s, _) = ActorCodes.apply(d, mapOf("2" to "Петров", "5" to "Сидоров"), split = true)
-        assertEquals(listOf("4", "Петров", "Сидоров", "25", "1 7", "Иванов", "Сидоров"), s.events.map { it.actor })
+        assertEquals(listOf("4", "Петров", "Сидоров", "25", "1 7", "Наруто, Саске", "Сидоров"), s.events.map { it.actor })
+    }
+
+    @Test fun actorsWithGroups() {
+        var d = doc("Петров, Сидоров", "Петров")
+        d = Actors.rename(d, "Петров", "Иванов")
+        assertEquals(listOf("Иванов, Сидоров", "Иванов"), d.events.map { it.actor })
+        d = Actors.remove(d, "Иванов")
+        assertEquals(listOf("Сидоров", ""), d.events.map { it.actor })
     }
 }

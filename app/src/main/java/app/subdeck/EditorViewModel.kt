@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { HOME, EDITOR, STYLES, ACTORS, QUICK_ASSIGN }
+enum class Screen { HOME, EDITOR, STYLES, ACTORS, QUICK_ASSIGN, DISTRIBUTION }
 
 enum class ShiftScope(val title: String) { ALL("Все строки"), SELECTED("Выделенные"), FROM_CURRENT("От текущей и дальше") }
 
@@ -162,7 +162,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun visibleEvents(): List<SubEvent> {
         val f = actorFilter ?: return doc.events
-        return doc.events.filter { it.actor.trim() == f }
+        return doc.events.filter { app.subdeck.core.ActorCodes.hasActor(it.actor, f) }
     }
 
     // ---------------- Выделение / навигация ----------------
@@ -183,7 +183,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectAll() { selection = visibleEvents().map { it.id }.toSet() }
     fun clearSelection() { selection = emptySet() }
     fun selectActor(name: String) {
-        selection = doc.events.filter { it.actor.trim() == name }.map { it.id }.toSet()
+        selection = doc.events.filter { app.subdeck.core.ActorCodes.hasActor(it.actor, name) }.map { it.id }.toSet()
         selection.firstOrNull()?.let { currentId = it; scrollRequest++ }
     }
 

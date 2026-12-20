@@ -1,68 +1,104 @@
 package app.subdeck.core
 
 /**
- * Распред по номерам: в поле «актёр» стоят коды ("4", "2 5", "1 2 3 4 6", "25"),
- * пользователь задаёт «код → имя», парные/групповые строки собираются автоматически.
+ * Распред: в поле «актёр» стоят роли — номера ("4", "2 5"), имена персонажей ("Наруто", "Наруто, Саске") и т.п.
+ * Пользователь задаёт «роль → актёр», парные и групповые строки собираются автоматически.
  */
 object ActorCodes {
     const val CODES_KEY = "SubDeck Codes"
+
+    /** Явные разделители нескольких ролей в одном поле. */
+    private val SEPARATORS = Regex("""\s*[,/+;&]\s*""")
+    private val NUMERIC_SPLIT = Regex("""[^\p{N}]+""")
 
     data class CodeInfo(val code: String, val lineCount: Int)
 
     data class Group(val raw: String, val codes: List<String>, val lineCount: Int)
 
-    /** Разбивает поле актёра на коды. Разделители — пробел, запятая и любые другие не буквы/цифры. "25" — это номер 25. */
-    @Suppress("UNUSED_PARAMETER")
-    fun tokens(actor: String, known: Set<String> = emptySet()): List<String> =
-        actor.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
+    data class ActorStat(val name: String, val total: Int, val solo: Int, val inGroups: Int)
 
-    /** Похоже ли поле на распред номерами (только цифры и разделители). */
+    /** Поле состоит только из цифр и разделителей («2 5», «1, 3»). */
     fun isCodeField(actor: String): Boolean {
         val a = actor.trim()
         return a.isNotEmpty() && a.any { it.isDigit() } && a.all { it.isDigit() || !it.isLetterOrDigit() }
     }
 
-    /** Одиночные коды (поле из одного номера). */
-    fun baseCodes(doc: SubtitleDocument, extra: Set<String> = emptySet()): Set<String> =
-        doc.events.mapNotNull { e -> if (isCodeField(e.actor)) tokens(e.actor).singleOrNull() else null }.toSet() + extra
+    /**
+     * Делит поле на роли:
+     *  - только цифры → любые не-цифры разделяют («2 5», «2,5»); слитное «25» — номер 25;
+     *  - иначе разделители `,` `/` `+` `;` `&`; пробел не делит («Ли Рок» — одна роль).
+     */
+    fun tokens(actor: String): List<String> {
+        val a = actor.trim()
+        if (a.isEmpty()) return emptyList()
+        val parts = if (isCodeField(a)) a.split(NUMERIC_SPLIT) else a.split(SEPARATORS)
+        return parts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
 
-    /** Все коды, встречающиеся в строках (включая входящие в пары), с числом строк. */
+    /** Заменяет/убирает роли в поле, сохраняя его разделитель. [f] возвращает null — убрать роль. */
+    fun mapTokens(actor: String, f: (String) -> String?): String {
+        val t = tokens(actor)
+        if (t.isEmpty()) return actor
+        val joiner = if (isCodeField(actor)) (NUMERIC_SPLIT.find(actor.trim())?.value ?: " ")
+        else SEPARATORS.find(actor)?.value ?: ", "
+        return t.mapNotNull { f(it)?.trim()?.ifEmpty { null } }.distinct().joinToString(joiner)
+    }
+
+    fun hasActor(actor: String, name: String): Boolean = name in tokens(actor)
+
+    private fun sortKey(code: String) = code.toIntOrNull() ?: Int.MAX_VALUE
+
+    /** Все роли из строк (кроме комментариев) с числом строк. Номера — по возрастанию, затем по частоте. */
     fun collect(doc: SubtitleDocument): List<CodeInfo> {
-        val base = baseCodes(doc)
         val counts = LinkedHashMap<String, Int>()
         for (e in doc.events) {
-            if (!isCodeField(e.actor)) continue
-            for (t in tokens(e.actor, base).distinct()) counts[t] = (counts[t] ?: 0) + 1
+            if (e.isComment) continue
+            for (t in tokens(e.actor)) counts[t] = (counts[t] ?: 0) + 1
         }
         return counts.entries
-            .sortedWith(compareBy({ it.key.toIntOrNull() ?: Int.MAX_VALUE }, { it.key }))
+            .sortedWith(compareBy<Map.Entry<String, Int>>({ sortKey(it.key) }, { -it.value }, { it.key.lowercase() }))
             .map { CodeInfo(it.key, it.value) }
     }
 
-    /** Группы (строки с 2+ кодами). */
+    /** Сочетания (поля с 2+ ролями), по убыванию числа строк. */
     fun groups(doc: SubtitleDocument): List<Group> {
-        val base = baseCodes(doc)
         val m = LinkedHashMap<String, Pair<List<String>, Int>>()
         for (e in doc.events) {
-            val a = e.actor.trim()
-            if (!isCodeField(a)) continue
-            val t = tokens(a, base)
+            if (e.isComment) continue
+            val t = tokens(e.actor)
             if (t.size < 2) continue
-            val prev = m[a]
-            m[a] = t to ((prev?.second ?: 0) + 1)
+            val key = e.actor.trim()
+            m[key] = t to ((m[key]?.second ?: 0) + 1)
         }
         return m.map { Group(it.key, it.value.first, it.value.second) }.sortedByDescending { it.lineCount }
     }
 
-    fun resolve(actor: String, map: Map<String, String>, base: Set<String>, joiner: String): String? {
-        if (!isCodeField(actor)) return null
-        val t = tokens(actor, base)
+    /** Итог по актёрам с учётом текущего соответствия (роли без актёра считаются как есть). */
+    fun stats(doc: SubtitleDocument, map: Map<String, String> = emptyMap()): List<ActorStat> {
+        val total = LinkedHashMap<String, IntArray>()
+        for (e in doc.events) {
+            if (e.isComment) continue
+            val names = tokens(e.actor).map { map[it]?.trim()?.ifEmpty { null } ?: it }.distinct()
+            for (n in names) {
+                val arr = total.getOrPut(n) { IntArray(2) }
+                if (names.size == 1) arr[0]++ else arr[1]++
+            }
+        }
+        return total.map { ActorStat(it.key, it.value[0] + it.value[1], it.value[0], it.value[1]) }
+            .sortedByDescending { it.total }
+    }
+
+    fun unassignedCount(doc: SubtitleDocument): Int = doc.events.count { !it.isComment && it.actor.isBlank() }
+
+    /** Во что превратится поле после применения (null — не изменится). */
+    fun resolve(actor: String, map: Map<String, String>, joiner: String): String? {
+        val t = tokens(actor)
         if (t.none { map[it]?.isNotBlank() == true }) return null
         return t.map { map[it]?.trim()?.ifEmpty { null } ?: it }.distinct().joinToString(joiner)
     }
 
     /**
-     * Применяет соответствие. [split] — строку с несколькими кодами размножить: по копии на каждого актёра.
+     * Применяет соответствие. [split] — строку с несколькими ролями размножить: по копии на каждого актёра.
      * Возвращает новый документ и число изменённых строк.
      */
     fun apply(
@@ -72,25 +108,25 @@ object ActorCodes {
         split: Boolean = false,
     ): Pair<SubtitleDocument, Int> {
         val clean = map.mapValues { it.value.trim() }.filter { it.value.isNotEmpty() }
-        val base = baseCodes(doc, clean.keys)
         var changed = 0
         val out = ArrayList<SubEvent>(doc.events.size)
         for (e in doc.events) {
-            val names = if (isCodeField(e.actor)) tokens(e.actor, base).map { clean[it] ?: it }.distinct() else null
-            if (names == null || tokens(e.actor, base).none { it in clean }) { out.add(e); continue }
+            val t = tokens(e.actor)
+            if (t.none { it in clean }) { out.add(e); continue }
+            val names = t.map { clean[it] ?: it }.distinct()
             changed++
             if (split && names.size > 1) {
                 names.forEachIndexed { i, n -> out.add(e.copy(id = if (i == 0) e.id else newEventId(), actor = n)) }
             } else out.add(e.copy(actor = names.joinToString(joiner)))
         }
         var d = doc.copy(events = out)
-        // запоминаем словарь в файле, чтобы можно было повторить
+        // запоминаем соответствие в файле, чтобы можно было повторить
         val saved = (load(doc) + clean).entries.joinToString("|") { "${it.key}=${it.value.replace("|", "/").replace("=", "-")}" }
         d = d.withInfo(CODES_KEY, saved.ifEmpty { null })
-        // список актёров: убираем коды, добавляем имена
-        val stored = Actors.stored(d).filter { !isCodeField(it) }
-        val newNames = clean.values.distinct()
-        d = d.withInfo(SubtitleDocument.ACTORS_KEY, (stored + newNames).distinct().joinToString("|").ifEmpty { null })
+        // список актёров: убираем расписанные роли, добавляем актёров
+        val replaced = clean.filter { it.key != it.value }.keys
+        val stored = Actors.stored(d).filter { it !in replaced }
+        d = d.withInfo(SubtitleDocument.ACTORS_KEY, (stored + clean.values.distinct()).distinct().joinToString("|").ifEmpty { null })
         return d to changed
     }
 
