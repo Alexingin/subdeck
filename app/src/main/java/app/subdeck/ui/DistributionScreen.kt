@@ -57,7 +57,7 @@ import app.subdeck.Screen
 import app.subdeck.core.ActorCodes
 import app.subdeck.core.Actors
 
-private val JOINERS = listOf(", " to "Иванов, Петров", " / " to "Иванов / Петров", " + " to "Иванов + Петров")
+private val JOINERS = listOf("; " to "Иванов; Петров", " / " to "Иванов / Петров", " + " to "Иванов + Петров")
 
 /** Распред: роли → актёры, итог по актёрам, группировки. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,7 +66,7 @@ fun DistributionScreen(vm: EditorViewModel) {
     var tab by remember { mutableIntStateOf(0) }
     val saved = remember { ActorCodes.load(vm.doc) }
     val map = remember { mutableStateMapOf<String, String>() }
-    var joiner by remember { mutableStateOf(", ") }
+    var joiner by remember { mutableStateOf("; ") }
     var split by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val filled = map.values.count { it.isNotBlank() }
@@ -123,7 +123,7 @@ private fun RolesTab(
         item {
             Text(
                 "Роль — то, что сейчас стоит в поле «актёр»: номер, имя персонажа и т.п. Впишите, кто её озвучивает. " +
-                    "Несколько ролей в одном поле разделяются запятой, «/», «+», «;» или «&» (номера — ещё и пробелом). " +
+                    "Несколько ролей в одном поле разделяются «;», «/», «+», «&» или запятой (в файл запятая пишется как «;», иначе ASS ломается) (номера — ещё и пробелом). " +
                     "Пустые поля не трогаются, отменить можно кнопкой «Отменить» в редакторе.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

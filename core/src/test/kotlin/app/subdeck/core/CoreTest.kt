@@ -250,3 +250,31 @@ class ActorCodesTest {
         assertEquals(listOf("Сидоров", ""), d.events.map { it.actor })
     }
 }
+
+class CommaInNameTest {
+    private val broken = """
+        [Script Info]
+        ScriptType: v4.00+
+        SubDeck Actors: Иванов|Иванов, Цуркан|Бошс
+
+        [Events]
+        Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+        Dialogue: 0,0:00:01.00,0:00:02.00,Default,Милованова, Бошс, Цуркан,0,0,0,,М-м, да!
+        Dialogue: 0,0:00:03.00,0:00:04.00,Default,Иванов,0,0,0,,О, привет
+        Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Пусто, но с запятой
+    """.trimIndent()
+
+    @Test fun repairAndWrite() {
+        val d = AssFormat.parse(broken)
+        assertEquals("Милованова; Бошс; Цуркан", d.events[0].actor)
+        assertEquals("М-м, да!", d.events[0].text)
+        assertEquals(0, d.events[0].marginL)
+        assertEquals("О, привет", d.events[1].text)
+        assertEquals("Пусто, но с запятой", d.events[2].text)
+        assertEquals(listOf("Иванов", "Цуркан", "Бошс", "Милованова"), Actors.names(d))
+        val line = AssFormat.eventLine(d.events[0].copy(actor = "Иванов, Цуркан"))
+        assertTrue(line.contains(",Default,Иванов; Цуркан,0,0,0,,М-м, да!"), line)
+        val again = AssFormat.parse(AssFormat.write(d))
+        assertEquals(listOf("Милованова", "Бошс", "Цуркан"), ActorCodes.tokens(again.events[0].actor))
+    }
+}

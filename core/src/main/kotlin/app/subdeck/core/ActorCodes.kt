@@ -104,7 +104,7 @@ object ActorCodes {
     fun apply(
         doc: SubtitleDocument,
         map: Map<String, String>,
-        joiner: String = ", ",
+        joiner: String = "; ",
         split: Boolean = false,
     ): Pair<SubtitleDocument, Int> {
         val clean = map.mapValues { it.value.trim() }.filter { it.value.isNotEmpty() }

@@ -147,8 +147,38 @@ object AssFormat {
         )
     }
 
+    /**
+     * Чинит строки, где в поле Name (или Effect) попала запятая: «...,Default,Иванов, Цуркан,0,0,0,,текст».
+     * Ищем, где начинаются три числовых отступа, и склеиваем всё до них в Name.
+     */
+    private fun repairFields(value: String, format: List<String>): List<String>? {
+        val nameIdx = format.indexOfFirst { it.equals("name", true) || it.equals("actor", true) }
+        val mIdx = format.indexOfFirst { it.equals("marginl", true) }
+        val textIdx = format.indexOfFirst { it.equals("text", true) }
+        if (nameIdx < 0 || mIdx != nameIdx + 1 || textIdx != format.size - 1) return null
+        val all = value.split(',')
+        if (all.size <= format.size) return null
+        val isInt = { s: String -> s.trim().isEmpty() || s.trim().toIntOrNull() != null }
+        // сколько лишних запятых «съело» поле Name
+        val maxExtra = all.size - format.size
+        for (extra in 1..maxExtra) {
+            val m = nameIdx + 1 + extra
+            if (m + 2 < all.size && isInt(all[m]) && isInt(all[m + 1]) && isInt(all[m + 2]) &&
+                !isInt(all[nameIdx + 1])
+            ) {
+                val head = all.subList(0, nameIdx)
+                val name = noComma(all.subList(nameIdx, m).joinToString(",").trim())
+                val tail = all.subList(m, all.size)
+                val restCount = format.size - nameIdx - 1
+                val rest = tail.subList(0, restCount - 1) + tail.subList(restCount - 1, tail.size).joinToString(",")
+                return head + name + rest
+            }
+        }
+        return null
+    }
+
     private fun parseEvent(value: String, format: List<String>, comment: Boolean): SubEvent {
-        val f = splitFields(value, format.size)
+        val f = repairFields(value, format) ?: splitFields(value, format.size)
         val m = HashMap<String, String>()
         format.forEachIndexed { i, k -> m[k.lowercase()] = if (k.equals("text", true)) f[i] else f[i].trim() }
         val layerRaw = m["layer"]
@@ -181,9 +211,12 @@ object AssFormat {
         s.marginR.toString(), s.marginV.toString(), s.encoding.toString(),
     ).joinToString(",")
 
+    /** Запятая в полях Style/Name/Effect ломает строку ASS — как Aegisub, пишем вместо неё «;». */
+    private fun noComma(s: String) = s.replace(Regex("""\s*,\s*"""), "; ")
+
     fun eventLine(e: SubEvent): String = (if (e.isComment) "Comment: " else "Dialogue: ") + listOf(
-        e.layer.toString(), AssTime.format(e.start), AssTime.format(e.end), e.style, e.actor,
-        e.marginL.toString(), e.marginR.toString(), e.marginV.toString(), e.effect,
+        e.layer.toString(), AssTime.format(e.start), AssTime.format(e.end), noComma(e.style), noComma(e.actor),
+        e.marginL.toString(), e.marginR.toString(), e.marginV.toString(), noComma(e.effect),
         e.text.replace("\r", "").replace("\n", "\\N"),
     ).joinToString(",")
 

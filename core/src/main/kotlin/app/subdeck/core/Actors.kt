@@ -11,7 +11,8 @@ object Actors {
     private const val SEP = "|"
 
     fun stored(doc: SubtitleDocument): List<String> =
-        doc.info(SubtitleDocument.ACTORS_KEY)?.split(SEP)?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        // старые версии могли сохранить сюда «Иванов, Цуркан» — делим на отдельных актёров
+        doc.info(SubtitleDocument.ACTORS_KEY)?.split(SEP)?.flatMap { ActorCodes.tokens(it) }?.distinct() ?: emptyList()
 
     private fun withStored(doc: SubtitleDocument, names: List<String>): SubtitleDocument {
         val clean = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
