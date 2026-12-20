@@ -373,6 +373,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun actorMove(name: String, delta: Int) = commit(Actors.moveInList(doc, name, delta))
     fun actorAssign(actor: String, ids: Set<Long> = targetIds()) = commit(Actors.assign(doc, ids, actor))
     fun actorsFromStyle(onlySelected: Boolean) = commit(Actors.fromStyle(doc, if (onlySelected) targetIds() else null))
+    fun actorsFromCodes(map: Map<String, String>, joiner: String, split: Boolean) {
+        val (d, n) = app.subdeck.core.ActorCodes.apply(doc, map, joiner, split)
+        commit(d)
+        message = "Расписано строк: $n"
+    }
+
     fun actorsExtract(items: List<Actors.Extracted>) {
         commit(Actors.applyExtracted(doc, items))
         message = "Актёров расставлено: ${items.size}"

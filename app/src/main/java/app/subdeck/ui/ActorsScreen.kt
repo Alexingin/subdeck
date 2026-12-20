@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material3.AlertDialog
@@ -65,6 +66,7 @@ private sealed interface ActorDialog {
     data class Delete(val name: String) : ActorDialog
     data object Extract : ActorDialog
     data object FromStyle : ActorDialog
+    data object Codes : ActorDialog
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -75,6 +77,7 @@ fun ActorsScreen(vm: EditorViewModel) {
     val unassigned = remember(vm.doc) { vm.doc.events.count { !it.isComment && it.actor.isBlank() } }
     val total = remember(vm.doc) { vm.doc.events.count { !it.isComment } }
     val selCount = vm.selection.size
+    val hasCodes = remember(vm.doc) { vm.doc.events.any { app.subdeck.core.ActorCodes.isCodeField(it.actor) } }
 
     Scaffold(
         topBar = {
@@ -112,6 +115,9 @@ fun ActorsScreen(vm: EditorViewModel) {
                         Icon(Icons.Default.AutoFixHigh, null); Text(" Из текста «Имя: …»")
                     }
                     OutlinedButton(onClick = { dialog = ActorDialog.FromStyle }) { Text("Актёр = имя стиля") }
+                    if (hasCodes) OutlinedButton(onClick = { dialog = ActorDialog.Codes }) {
+                        Icon(Icons.Default.Numbers, null); Text(" Номера → имена (β)")
+                    }
                 }
             }
             if (actors.isEmpty()) item {
@@ -146,6 +152,7 @@ fun ActorsScreen(vm: EditorViewModel) {
             )
         }
         ActorDialog.Extract -> ExtractDialog(vm) { dialog = null }
+        ActorDialog.Codes -> CodesDialog(vm) { dialog = null }
         ActorDialog.FromStyle -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("Актёр = имя стиля") },

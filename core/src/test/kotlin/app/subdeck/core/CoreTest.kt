@@ -205,3 +205,27 @@ class CoreTest {
         assertEquals(2, h.redo())
     }
 }
+
+class ActorCodesTest {
+    private fun doc(vararg actors: String) = SubtitleDocument(events = actors.map { SubEvent(actor = it, text = "t") })
+
+    @Test fun collectAndGroups() {
+        val d = doc("4", "5", "2 5", "25", "1 2 3 4 6", "1", "2", "3", "6", "Иванов", "")
+        assertEquals(listOf("1", "2", "3", "4", "5", "6"), ActorCodes.collect(d).map { it.code })
+        assertEquals(4, ActorCodes.collect(d).first { it.code == "2" }.lineCount)
+        val g = ActorCodes.groups(d)
+        assertEquals(setOf("2 5", "25", "1 2 3 4 6"), g.map { it.raw }.toSet())
+        assertEquals(listOf("2", "5"), g.first { it.raw == "25" }.codes)
+    }
+
+    @Test fun apply() {
+        val d = doc("4", "2 5", "25", "1 7", "Иванов", "5")
+        val (r, n) = ActorCodes.apply(d, mapOf("2" to "Петров", "5" to "Сидоров", "4" to "Козлов", "1" to "Ли"), " / ")
+        assertEquals(listOf("Козлов", "Петров / Сидоров", "Петров / Сидоров", "Ли / 7", "Иванов", "Сидоров"), r.events.map { it.actor })
+        assertEquals(5, n)
+        assertEquals("Петров", ActorCodes.load(r)["2"])
+        assertTrue(Actors.names(r).containsAll(listOf("Петров", "Сидоров", "Козлов")))
+        val (s, _) = ActorCodes.apply(d, mapOf("2" to "Петров", "5" to "Сидоров"), split = true)
+        assertEquals(listOf("4", "Петров", "Сидоров", "Петров", "Сидоров", "1 7", "Иванов", "Сидоров"), s.events.map { it.actor })
+    }
+}
