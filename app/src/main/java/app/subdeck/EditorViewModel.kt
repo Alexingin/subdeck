@@ -674,6 +674,61 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun discardAutosave() = clearAutosave()
 
+    // ---------------- Обновления ----------------
+
+    sealed interface UpdateState {
+        data object Idle : UpdateState
+        data object Checking : UpdateState
+        data object UpToDate : UpdateState
+        data class Available(val info: UpdateInfo) : UpdateState
+        data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+        data class Ready(val info: UpdateInfo, val file: File) : UpdateState
+        data class Failed(val error: String) : UpdateState
+    }
+
+    var update by mutableStateOf<UpdateState>(UpdateState.Idle); private set
+
+    fun checkUpdates(silent: Boolean = false) {
+        if (update is UpdateState.Checking || update is UpdateState.Downloading) return
+        update = UpdateState.Checking
+        viewModelScope.launch {
+            update = try {
+                Updater.check()?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
+            } catch (e: Exception) {
+                if (silent) UpdateState.Idle else UpdateState.Failed(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun downloadAndInstall() {
+        val info = when (val u = update) {
+            is UpdateState.Available -> u.info
+            is UpdateState.Ready -> { installUpdate(u.file); return }
+            else -> return
+        }
+        update = UpdateState.Downloading(info, 0f)
+        viewModelScope.launch {
+            try {
+                val file = Updater.download(ctx, info) { p -> update = UpdateState.Downloading(info, p) }
+                update = UpdateState.Ready(info, file)
+                installUpdate(file)
+            } catch (e: Exception) {
+                update = UpdateState.Failed("Не удалось скачать: ${e.message}")
+            }
+        }
+    }
+
+    private fun installUpdate(file: File) {
+        if (!Updater.canInstall(ctx)) {
+            message = "Разрешите SubDeck устанавливать приложения, вернитесь и нажмите «Установить»"
+            Updater.openInstallPermissionSettings(ctx)
+            return
+        }
+        try { Updater.install(ctx, file) } catch (e: Exception) { message = "Не удалось запустить установку: ${e.message}" }
+    }
+
+    init { checkUpdates(silent = true) }
+
     override fun onCleared() {
         _player?.release()
         _player = null

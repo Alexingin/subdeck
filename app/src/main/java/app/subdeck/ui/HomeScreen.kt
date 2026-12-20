@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.subdeck.EditorViewModel
+import app.subdeck.Updater
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +65,7 @@ fun HomeScreen(vm: EditorViewModel, actions: FileActions) {
                     }
                 }
             }
+            item { UpdateCard(vm) }
             if (vm.hasAutosave) item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Column(Modifier.padding(12.dp)) {
@@ -90,6 +94,52 @@ fun HomeScreen(vm: EditorViewModel, actions: FileActions) {
                         )
                         IconButton(onClick = { vm.removeRecent(r) }) { Icon(Icons.Default.Close, "Убрать из списка") }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(vm: EditorViewModel) {
+    val u = vm.update
+    val highlight = u is EditorViewModel.UpdateState.Available || u is EditorViewModel.UpdateState.Ready ||
+        u is EditorViewModel.UpdateState.Downloading
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlight) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.SystemUpdate, null)
+                Text(
+                    "  Версия ${Updater.currentVersion}",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            when (u) {
+                EditorViewModel.UpdateState.Idle -> {}
+                EditorViewModel.UpdateState.Checking -> Text("Проверяю…", style = MaterialTheme.typography.bodySmall)
+                EditorViewModel.UpdateState.UpToDate -> Text("Установлена последняя версия", style = MaterialTheme.typography.bodySmall)
+                is EditorViewModel.UpdateState.Available -> Text(
+                    "Доступна сборка ${u.info.build}" + if (u.info.sizeBytes > 0) " (${u.info.sizeBytes / 1024 / 1024 + 1} МБ)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                is EditorViewModel.UpdateState.Downloading -> {
+                    Text("Скачиваю сборку ${u.info.build}…", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(progress = { u.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                }
+                is EditorViewModel.UpdateState.Ready -> Text("Сборка ${u.info.build} скачана", style = MaterialTheme.typography.bodySmall)
+                is EditorViewModel.UpdateState.Failed -> Text(u.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Row {
+                when (u) {
+                    is EditorViewModel.UpdateState.Available -> Button(onClick = { vm.downloadAndInstall() }) { Text("Скачать и установить") }
+                    is EditorViewModel.UpdateState.Ready -> Button(onClick = { vm.downloadAndInstall() }) { Text("Установить") }
+                    is EditorViewModel.UpdateState.Downloading, EditorViewModel.UpdateState.Checking -> {}
+                    else -> TextButton(onClick = { vm.checkUpdates() }) { Text("Проверить обновления") }
                 }
             }
         }
