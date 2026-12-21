@@ -98,7 +98,13 @@ fun LineEditor(vm: EditorViewModel, modifier: Modifier = Modifier, compact: Bool
             tfv = TextFieldValue(e.text, TextRange(sel.start.coerceAtMost(e.text.length), sel.end.coerceAtMost(e.text.length)))
         }
     }
-    fun setTfv(v: TextFieldValue) {
+    fun setTfv(raw: TextFieldValue) {
+        // Enter на клавиатуре и вставленные переносы -> \N, иначе строка ASS развалится
+        val v = if ('\n' !in raw.text) raw else {
+            fun fix(s: String) = s.replace("\r", "").replace("\n", "\\N")
+            val t = raw.text
+            TextFieldValue(fix(t), TextRange(fix(t.take(raw.selection.start)).length, fix(t.take(raw.selection.end)).length))
+        }
         tfv = v
         if (v.text != e.text) vm.setText(e.id, v.text)
     }
@@ -206,7 +212,7 @@ private fun TimeRow(
         NudgeButton("−к") { onNudge(-frame) }
         if (fromVideo != null) {
             Box(
-                Modifier.padding(horizontal = 2.dp).size(width = 42.dp, height = 40.dp)
+                Modifier.padding(horizontal = 2.dp, vertical = 2.dp).size(width = 42.dp, height = 40.dp)
                     .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
                     .clickable(role = Role.Button, onClickLabel = "$label по кадру видео", onClick = fromVideo),
                 contentAlignment = Alignment.Center,
@@ -220,7 +226,7 @@ private fun TimeRow(
 @Composable
 private fun NudgeButton(text: String, onClick: () -> Unit) {
     Box(
-        Modifier.padding(horizontal = 2.dp).size(width = 42.dp, height = 40.dp)
+        Modifier.padding(horizontal = 2.dp, vertical = 2.dp).size(width = 42.dp, height = 40.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,

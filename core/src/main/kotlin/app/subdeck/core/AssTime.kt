@@ -1,5 +1,6 @@
 package app.subdeck.core
 
+import java.util.Locale
 import kotlin.math.abs
 
 object AssTime {
@@ -11,14 +12,14 @@ object AssTime {
         val m = (cs / 6000) % 60
         val s = (cs / 100) % 60
         val c = cs % 100
-        val str = "%d:%02d:%02d.%02d".format(h, m, s, c)
+        val str = "%d:%02d:%02d.%02d".format(Locale.ROOT, h, m, s, c)
         return if (neg) "-$str" else str
     }
 
     /** мс -> "HH:MM:SS,mmm" для SRT. */
     fun formatSrt(ms: Long): String {
         val v = ms.coerceAtLeast(0)
-        return "%02d:%02d:%02d,%03d".format(v / 3600000, (v / 60000) % 60, (v / 1000) % 60, v % 1000)
+        return "%02d:%02d:%02d,%03d".format(Locale.ROOT, v / 3600000, (v / 60000) % 60, (v / 1000) % 60, v % 1000)
     }
 
     /**

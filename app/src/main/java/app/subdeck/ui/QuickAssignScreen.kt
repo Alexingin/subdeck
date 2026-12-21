@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.subdeck.EditorViewModel
 import app.subdeck.Screen
+import app.subdeck.core.ActorCodes
 import app.subdeck.core.Actors
 import app.subdeck.core.AssTime
 import app.subdeck.core.OverrideTags
@@ -145,7 +146,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.QaBody(vm: EditorView
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Actors.names(vm.doc).forEach { n ->
                         val c = Color(Actors.colorFor(n))
-                        val isCurrent = n == e.actor.trim()
+                        val isCurrent = ActorCodes.hasActor(e.actor, n)
                         Button(
                             onClick = { vm.qaAssign(n) },
                             colors = ButtonDefaults.buttonColors(
@@ -178,7 +179,7 @@ private fun ContextLine(e: SubEvent) {
             color = if (e.actor.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else Color(Actors.colorFor(e.actor.trim())),
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.3f),
+            modifier = Modifier.weight(0.35f).padding(end = 8.dp),
         )
         Text(
             OverrideTags.strip(e.text, " / "),

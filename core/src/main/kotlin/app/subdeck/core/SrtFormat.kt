@@ -42,13 +42,15 @@ object SrtFormat {
                         AssColor.parseHexRgb(c.groupValues[1])?.let { "{\\c${it.toAssTag()}}" }
                     } ?: ""
                 }
-                else -> ""
+                else -> mr.value // <laugh> и подобное — это текст, а не разметка
             }
-        }.replace("{}", "")
+        }
     }
 
     fun assToHtml(src: String): String {
         val sb = StringBuilder()
+        var fontOpen = false
+        fun closeFont() { if (fontOpen) sb.append("</font>"); fontOpen = false }
         var i = 0
         while (i < src.length) {
             val c = src[i]
@@ -62,6 +64,13 @@ object SrtFormat {
                         "b" -> sb.append(if ((tag.arg.trim().toIntOrNull() ?: 0) > 0) "<b>" else "</b>")
                         "u" -> sb.append(if (tag.arg.trim() == "1") "<u>" else "</u>")
                         "s" -> sb.append(if (tag.arg.trim() == "1") "<s>" else "</s>")
+                        "c", "1c" -> {
+                            closeFont()
+                            AssColor.parse(tag.arg)?.let { sb.append("<font color=\"").append(it.toHexRgb()).append("\">"); fontOpen = true }
+                        }
+                        "r" -> closeFont()
+                        // положение вверху экрана понимает большинство плееров
+                        "an" -> sb.append("{\\an").append(tag.arg.trim()).append('}')
                     }
                 }
                 i = close + 1
@@ -75,6 +84,7 @@ object SrtFormat {
             }
             sb.append(c); i++
         }
+        closeFont()
         return sb.toString()
     }
 

@@ -64,10 +64,10 @@ private val JOINERS = listOf("; " to "Иванов; Петров", " / " to "И�
 @Composable
 fun DistributionScreen(vm: EditorViewModel) {
     var tab by remember { mutableIntStateOf(0) }
-    val saved = remember { ActorCodes.load(vm.doc) }
-    val map = remember { mutableStateMapOf<String, String>() }
-    var joiner by remember { mutableStateOf("; ") }
-    var split by remember { mutableStateOf(false) }
+    val saved = remember(vm.doc) { ActorCodes.load(vm.doc) }
+    val map = vm.distribution
+    val joiner = vm.distributionJoiner
+    val split = vm.distributionSplit
     val context = LocalContext.current
     val filled = map.values.count { it.isNotBlank() }
 
@@ -80,8 +80,7 @@ fun DistributionScreen(vm: EditorViewModel) {
                     actions = {
                         IconButton(onClick = { shareDistribution(context, vm) }) { Icon(Icons.Default.Share, "Поделиться") }
                         TextButton(enabled = filled > 0, onClick = {
-                            vm.actorsFromCodes(map.toMap(), joiner, split)
-                            map.clear()
+                            vm.applyDistribution()
                             tab = 1
                         }) { Text("Применить") }
                     },
@@ -96,7 +95,7 @@ fun DistributionScreen(vm: EditorViewModel) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).imePadding()) {
             when (tab) {
-                0 -> RolesTab(vm, map, saved, joiner, { joiner = it }, split, { split = it })
+                0 -> RolesTab(vm, map, saved, joiner, { vm.distributionJoiner = it }, split, { vm.distributionSplit = it })
                 1 -> SummaryTab(vm, map)
                 else -> GroupsTab(vm, map, joiner, split)
             }
@@ -122,9 +121,8 @@ private fun RolesTab(
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Text(
-                "Роль — то, что сейчас стоит в поле «актёр»: номер, имя персонажа и т.п. Впишите, кто её озвучивает. " +
-                    "Несколько ролей в одном поле разделяются «;», «/», «+», «&» или запятой (в файл запятая пишется как «;», иначе ASS ломается) (номера — ещё и пробелом). " +
-                    "Пустые поля не трогаются, отменить можно кнопкой «Отменить» в редакторе.",
+                "Слева — то, что сейчас стоит в поле «актёр»: номер или имя персонажа. Впишите, кто его озвучивает. " +
+                    "Пустые не изменятся. Групповые строки («2 5», «Наруто; Саске») распишутся сами.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -134,8 +132,8 @@ private fun RolesTab(
         items(roles, key = { it.code }) { c ->
             val value = map[c.code] ?: ""
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(96.dp).padding(end = 8.dp)) {
-                    Text(c.code, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.width(124.dp).padding(end = 8.dp)) {
+                    Text(c.code, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${c.lineCount} стр.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column(Modifier.weight(1f)) {

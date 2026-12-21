@@ -194,41 +194,6 @@ fun ScriptPropertiesDialog(vm: EditorViewModel, onDismiss: () -> Unit) {
     )
 }
 
-/** Назначить актёра выделенным строкам. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun AssignActorDialog(vm: EditorViewModel, onDismiss: () -> Unit) {
-    var newName by remember { mutableStateOf("") }
-    val count = vm.targetIds().size
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Актёр для $count стр.") },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Actors.names(vm.doc).forEach { n ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { vm.actorAssign(n); onDismiss() },
-                            label = { Text(n, color = Color(Actors.colorFor(n))) },
-                        )
-                    }
-                }
-                OutlinedTextField(newName, { newName = it }, label = { Text("Новый актёр") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { if (newName.isNotBlank()) { vm.actorAssign(newName.trim()); onDismiss() } }) { Text("Назначить нового") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { vm.actorAssign(""); onDismiss() }) { Text("Очистить") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
-            }
-        },
-    )
-}
-
 @Composable
 fun StylePickDialog(vm: EditorViewModel, onDismiss: () -> Unit) {
     AlertDialog(

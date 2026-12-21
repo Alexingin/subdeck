@@ -2,8 +2,6 @@ package app.subdeck.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,7 +57,7 @@ fun EditorScreen(vm: EditorViewModel, actions: FileActions, onClose: () -> Unit)
     var dialog by remember { mutableStateOf(EditorDialog.NONE) }
     var menuOpen by remember { mutableStateOf(false) }
 
-    val imeVisible = WindowInsets.isImeVisible
+    val imeVisible = LocalImeVisible.current
     Scaffold(
         contentWindowInsets = screenInsets(),
         topBar = {

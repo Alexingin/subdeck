@@ -14,6 +14,11 @@ object AssFormat {
         "Marked", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text",
     )
 
+    private val SECTIONS_AFTER_ATTACHMENT = setOf(
+        "[script info]", "[v4 styles]", "[v4+ styles]", "[events]", "[fonts]", "[graphics]",
+        "[aegisub project garbage]", "[aegisub extradata]",
+    )
+
     fun looksLikeAss(text: String): Boolean =
         text.contains("[Script Info]", ignoreCase = true) || text.contains("[Events]", ignoreCase = true)
 
@@ -43,7 +48,11 @@ object AssFormat {
         content.removePrefix("\uFEFF").lineSequence().forEach { rawLine ->
             val line = rawLine.trimEnd('\r')
             val trimmed = line.trim()
-            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            // Во вложениях данные закодированы символами вплоть до '[' и ']', поэтому там верим только известным заголовкам.
+            val inAttachment = section.equals("fonts", true) || section.equals("graphics", true)
+            if (trimmed.startsWith("[") && trimmed.endsWith("]") &&
+                (!inAttachment || trimmed.lowercase() in SECTIONS_AFTER_ATTACHMENT)
+            ) {
                 flushExtra()
                 section = trimmed.substring(1, trimmed.length - 1).trim()
                 when (section.lowercase()) {

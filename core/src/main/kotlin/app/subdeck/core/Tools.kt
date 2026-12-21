@@ -34,7 +34,7 @@ object Tools {
         if (idx < 0) return doc to null
         val e = doc.events[idx]
         val text = e.text
-        val pos = (textPos ?: guessSplitPoint(text)).coerceIn(0, text.length)
+        val pos = snapSplit(text, (textPos ?: guessSplitPoint(text)).coerceIn(0, text.length))
         var first = text.substring(0, pos).trimEnd()
         var second = text.substring(pos).trimStart()
         if (first.endsWith("\\N")) first = first.removeSuffix("\\N").trimEnd()
@@ -54,6 +54,16 @@ object Tools {
         list[idx] = a
         list.add(idx + 1, b)
         return doc.copy(events = list) to b.id
+    }
+
+    /** Не режем внутри {тега} и посреди \N, \n, \h. */
+    private fun snapSplit(text: String, pos: Int): Int {
+        val open = text.lastIndexOf('{', pos - 1)
+        if (open >= 0 && pos > 0) {
+            val close = text.indexOf('}', open)
+            if (close >= pos) return close + 1
+        }
+        return if (pos in 1 until text.length && text[pos - 1] == '\\' && text[pos] in "Nnh") pos - 1 else pos
     }
 
     private fun guessSplitPoint(text: String): Int {
@@ -123,7 +133,14 @@ object Tools {
         if (o.query.isEmpty()) return null
         val opts = if (o.matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
         return try {
-            if (o.regex) Regex("(?U)" + o.query, opts) else Regex(Regex.escape(o.query), opts)
+            if (!o.regex) Regex(Regex.escape(o.query), opts)
+            else try {
+                // JVM: \w и \b должны понимать кириллицу
+                Regex("(?U)" + o.query, opts)
+            } catch (_: Exception) {
+                // Android (ICU) флага (?U) не знает, но там \w и так юникодный
+                Regex(o.query, opts)
+            }
         } catch (_: Exception) { null }
     }
 
@@ -152,21 +169,24 @@ object Tools {
         return -1
     }
 
+    /** Возвращает документ и число замен; -1 — ошибка в строке замены (например, ссылка на несуществующую группу). */
     fun replaceAll(doc: SubtitleDocument, o: FindOptions, replacement: String, ids: Set<Long>?): Pair<SubtitleDocument, Int> {
         val re = buildRegex(o) ?: return doc to 0
         var count = 0
-        val events = doc.events.map { e ->
-            if (ids != null && e.id !in ids) return@map e
-            val v = fieldOf(e, o.field)
-            val matches = re.findAll(v).count()
-            if (matches == 0) e
-            else {
-                count += matches
-                val r = if (o.regex) re.replace(v, replacement) else re.replace(v, Regex.escapeReplacement(replacement))
-                withField(e, o.field, r)
+        return try {
+            val events = doc.events.map { e ->
+                if (ids != null && e.id !in ids) return@map e
+                val v = fieldOf(e, o.field)
+                val matches = re.findAll(v).count()
+                if (matches == 0) e
+                else {
+                    count += matches
+                    val r = if (o.regex) re.replace(v, replacement) else re.replace(v, Regex.escapeReplacement(replacement))
+                    withField(e, o.field, r)
+                }
             }
-        }
-        return doc.copy(events = events) to count
+            doc.copy(events = events) to count
+        } catch (_: IllegalArgumentException) { doc to -1 } catch (_: IndexOutOfBoundsException) { doc to -1 }
     }
 
     /** Переименовывает стиль и обновляет все строки, которые на него ссылаются. */

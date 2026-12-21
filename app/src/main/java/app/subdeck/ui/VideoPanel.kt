@@ -10,7 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,9 +115,9 @@ fun VideoSurface(vm: EditorViewModel, maxHeight: Dp, modifier: Modifier = Modifi
                 .pointerInput(vm.hasVideo) {
                     if (!vm.hasVideo) return@pointerInput
                     detectHorizontalDragGestures(
-                        onDragStart = { scrubbing = true; scrubFrom = vm.positionMs; scrubDx = 0f },
-                        onDragEnd = { scrubbing = false },
-                        onDragCancel = { scrubbing = false },
+                        onDragStart = { scrubbing = true; scrubFrom = vm.positionMs; scrubDx = 0f; vm.setScrubbing(true) },
+                        onDragEnd = { scrubbing = false; vm.setScrubbing(false) },
+                        onDragCancel = { scrubbing = false; vm.setScrubbing(false) },
                     ) { change, dx ->
                         change.consume()
                         scrubDx += dx
@@ -137,7 +139,10 @@ fun VideoSurface(vm: EditorViewModel, maxHeight: Dp, modifier: Modifier = Modifi
                             player = vm.player
                         }
                     },
-                    update = { if (it.player !== vm.player) it.player = vm.player },
+                    update = {
+                        if (it.player !== vm.player) it.player = vm.player
+                        it.keepScreenOn = vm.isPlaying
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -150,6 +155,7 @@ fun VideoSurface(vm: EditorViewModel, maxHeight: Dp, modifier: Modifier = Modifi
             Canvas(Modifier.fillMaxSize()) {
                 val doc = vm.doc
                 val t = vm.positionMs
+                vm.fontsVersion // импортировали шрифт — перерисовать
                 drawIntoCanvas { c -> vm.renderer.render(c.nativeCanvas, doc, t, size.width, size.height) }
             }
             val bubble = if (scrubbing) {
@@ -183,10 +189,14 @@ fun SeekBar(vm: EditorViewModel, modifier: Modifier = Modifier) {
     val line = vm.current
     fun seekAt(x: Float, w: Float) = vm.seekTo(((x / w).coerceIn(0f, 1f) * total).toLong(), pause = !vm.isPlaying)
     Canvas(
-        modifier.fillMaxWidth().height(28.dp)
+        modifier.fillMaxWidth().height(24.dp)
             .pointerInput(total) { detectTapGestures { seekAt(it.x, size.width.toFloat()) } }
             .pointerInput(total) {
-                detectHorizontalDragGestures { change, _ ->
+                detectHorizontalDragGestures(
+                    onDragStart = { vm.setScrubbing(true) },
+                    onDragEnd = { vm.setScrubbing(false) },
+                    onDragCancel = { vm.setScrubbing(false) },
+                ) { change, _ ->
                     change.consume(); seekAt(change.position.x, size.width.toFloat())
                 }
             }
@@ -210,7 +220,9 @@ fun SeekBar(vm: EditorViewModel, modifier: Modifier = Modifier) {
 /** Строка управления: кадр назад, пуск, кадр вперёд, проиграть строку, время, полоса. */
 @Composable
 fun PlayerControls(vm: EditorViewModel, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier) {
+    SeekBar(vm, Modifier.padding(horizontal = 12.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { vm.stepFrames(-1) }, enabled = vm.hasVideo) { Icon(Icons.Default.SkipPrevious, "Кадр назад") }
         FilledIconButton(
             onClick = { vm.togglePlay() }, enabled = vm.hasVideo,
@@ -234,11 +246,12 @@ fun PlayerControls(vm: EditorViewModel, modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.AutoMirrored.Filled.PlaylistPlay, "Автопроигрывание строки при выборе")
         }
+        Spacer(Modifier.weight(1f))
         Text(
             AssTime.format(vm.positionMs), style = Mono.medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 2.dp, end = 10.dp),
+            modifier = Modifier.padding(end = 12.dp),
         )
-        SeekBar(vm, Modifier.weight(1f).padding(end = 12.dp))
+    }
     }
 }

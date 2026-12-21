@@ -118,9 +118,6 @@ fun ActorsScreen(vm: EditorViewModel) {
                         Icon(Icons.Default.AutoFixHigh, null); Text(" Из текста «Имя: …»")
                     }
                     OutlinedButton(onClick = { dialog = ActorDialog.FromStyle }) { Text("Актёр = имя стиля") }
-                    OutlinedButton(onClick = { vm.screen = Screen.DISTRIBUTION }) {
-                        Icon(Icons.Default.Numbers, null); Text(" Распред: роли → актёры")
-                    }
                 }
             }
             if (actors.isEmpty()) item {

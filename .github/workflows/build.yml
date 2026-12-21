@@ -43,7 +43,15 @@ jobs:
       - name: Build
         run: |
           chmod +x gradlew
-          ./gradlew :core:test :app:assembleRelease :app:assembleDebug --stacktrace
+          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug -Pscreens --stacktrace
+
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: app/build/screens
+          if-no-files-found: ignore
 
       - name: Collect APKs
         run: |

@@ -39,6 +39,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -71,13 +74,19 @@ class FileActions(
 ) {
     /** Сохранить; если файла ещё нет — «Сохранить как». */
     fun save(vm: EditorViewModel, onDone: (() -> Unit)? = null) {
-        if (!vm.save(onDone)) saveAs(onDone)
+        when {
+            vm.srtWouldLoseData -> srtWarning = SrtWarning(onDone)
+            !vm.save(onDone) -> saveAs(onDone)
+        }
     }
+
+    class SrtWarning(val onDone: (() -> Unit)?)
+    var srtWarning by mutableStateOf<SrtWarning?>(null)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun App(vm: EditorViewModel) {
+fun App(vm: EditorViewModel, imeVisible: Boolean = WindowInsets.isImeVisible) {
     var pendingAfterSave by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingExport by remember { mutableStateOf(SubFormat.SRT) }
 
@@ -95,10 +104,7 @@ fun App(vm: EditorViewModel) {
         uri?.let { vm.setVideo(it) }
     }
     val importFonts = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            val n = vm.fonts.import(uris)
-            vm.message = if (n > 0) "Импортировано шрифтов: $n" else "Не удалось прочитать шрифты (нужны .ttf/.otf/.ttc)"
-        }
+        if (uris.isNotEmpty()) vm.importFonts(uris)
     }
 
     val actions = remember {
@@ -120,29 +126,32 @@ fun App(vm: EditorViewModel) {
     }
 
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(vm.message) {
-        val m = vm.message ?: return@LaunchedEffect
-        vm.message = null
-        snackbar.showSnackbar(m)
+    // Ключ эффекта — не само сообщение: его сброс в null отменил бы показ в тот же миг.
+    LaunchedEffect(vm) {
+        snapshotFlow { vm.message }.filterNotNull().collectLatest { m ->
+            vm.message = null
+            snackbar.showSnackbar(m)
+        }
     }
-    LaunchedEffect(vm.snack) {
-        val sn = vm.snack ?: return@LaunchedEffect
-        vm.snack = null
-        val r = snackbar.showSnackbar(sn.text, actionLabel = sn.action, duration = SnackbarDuration.Short)
-        if (r == SnackbarResult.ActionPerformed) sn.onAction()
+    LaunchedEffect(vm) {
+        snapshotFlow { vm.snack }.filterNotNull().collectLatest { sn ->
+            vm.snack = null
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(sn.text, actionLabel = sn.action, duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) sn.onAction()
+        }
     }
 
     var confirmClose by remember { mutableStateOf(false) }
     fun requestClose() { if (vm.dirty) confirmClose = true else vm.closeDocument() }
 
-    val imeVisible = WindowInsets.isImeVisible
     val tab = Tab.of(vm.screen)
     val showBar = tab != null && !imeVisible
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                CompositionLocalProvider(LocalHasBottomBar provides showBar) {
+                CompositionLocalProvider(LocalHasBottomBar provides showBar, LocalImeVisible provides imeVisible) {
                     when (vm.screen) {
                         Screen.HOME -> HomeScreen(vm, actions)
                         Screen.EDITOR -> {
@@ -190,16 +199,46 @@ fun App(vm: EditorViewModel) {
                 }) { Text("Сохранить") }
             },
             dismissButton = {
-                Box {
+                Row {
+                    TextButton(onClick = { confirmClose = false }) { Text("Отмена") }
                     TextButton(onClick = { confirmClose = false; vm.closeDocument() }) { Text("Не сохранять") }
                 }
             },
+        )
+    }
+
+    vm.pendingOpen?.let { uri ->
+        fun proceed() { vm.pendingOpen = null; vm.openSubtitle(uri) }
+        AlertDialog(
+            onDismissRequest = { vm.pendingOpen = null },
+            title = { Text("Открыть другой файл?") },
+            text = { Text("В «${vm.fileName}» есть несохранённые изменения.") },
+            confirmButton = { TextButton(onClick = { actions.save(vm) { proceed() } }) { Text("Сохранить и открыть") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { vm.pendingOpen = null }) { Text("Отмена") }
+                    TextButton(onClick = { proceed() }) { Text("Не сохранять") }
+                }
+            },
+        )
+    }
+
+    actions.srtWarning?.let { w ->
+        AlertDialog(
+            onDismissRequest = { actions.srtWarning = null },
+            title = { Text("SRT не сохранит актёров и стили") },
+            text = { Text("В формате SRT есть только текст и время. Актёры, стили и комментарии пропадут. Сохранить в ASS?") },
+            confirmButton = { TextButton(onClick = { actions.srtWarning = null; actions.saveAs(w.onDone) }) { Text("В ASS") } },
+            dismissButton = { TextButton(onClick = { actions.srtWarning = null; vm.save(w.onDone) }) { Text("Всё равно в SRT") } },
         )
     }
 }
 
 /** Есть ли под экраном нижняя панель вкладок (тогда экран не добавляет нижний отступ сам). */
 val LocalHasBottomBar = staticCompositionLocalOf { false }
+
+/** Открыта ли клавиатура (экраны ужимаются под набор текста). */
+val LocalImeVisible = staticCompositionLocalOf { false }
 
 /** Отступы для Scaffold экранов-вкладок. */
 @Composable

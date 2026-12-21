@@ -5,16 +5,19 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import app.subdeck.core.Actors
 import app.subdeck.render.AssRenderer
 import app.subdeck.render.FontManager
@@ -100,7 +103,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private var _player: ExoPlayer? = null
     val player: ExoPlayer
-        get() = _player ?: ExoPlayer.Builder(getApplication()).build().also { p ->
+        get() = _player ?: ExoPlayer.Builder(getApplication())
+            // звонок или другая музыка ставят плеер на паузу, выдернутые наушники — тоже
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build().also { p ->
             _player = p
             // встроенные дорожки субтитров видео не показываем — рисуем свои
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -154,12 +163,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (newDoc == doc) return
         history.commit(newDoc, coalesceKey)
         applyHistory()
-        dirty = true
         scheduleAutosave()
     }
 
+    /** Документ в том виде, в каком он лежит в файле; null — такого файла ещё нет. */
+    private var savedDoc: SubtitleDocument? = history.current
+
     private fun applyHistory() {
         doc = history.current
+        dirty = doc != savedDoc
         canUndo = history.canUndo
         canRedo = history.canRedo
         val ids = doc.events.map { it.id }.toHashSet()
@@ -167,8 +179,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (selection.any { it !in ids }) selection = selection.filter { it in ids }.toSet()
     }
 
-    fun undo() { if (history.undo() != null) { applyHistory(); dirty = true; scheduleAutosave() } }
-    fun redo() { if (history.redo() != null) { applyHistory(); dirty = true; scheduleAutosave() } }
+    fun undo() { if (history.undo() != null) { applyHistory(); scheduleAutosave() } }
+    fun redo() { if (history.redo() != null) { applyHistory(); scheduleAutosave() } }
 
     val current: SubEvent? get() = currentId?.let { id -> doc.events.firstOrNull { it.id == id } }
 
@@ -192,8 +204,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSelect(id: Long) {
-        val base = if (selection.isEmpty()) setOfNotNull(currentId) else selection
-        selection = if (id in base) base - id else base + id
+        selection = if (id in selection) selection - id else selection + id
         currentId = id
     }
 
@@ -226,17 +237,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setText(id: Long, text: String) = updateEvent(id, "text:$id") { it.copy(text = text) }
     fun setActor(id: Long, actor: String) = updateEvent(id, "actor:$id") { it.copy(actor = actor) }
-    fun setEffect(id: Long, v: String) = updateEvent(id, "effect:$id") { it.copy(effect = v) }
-    fun setLayer(id: Long, v: Int) = updateEvent(id, null) { it.copy(layer = v) }
 
     fun setStyleFor(ids: Set<Long>, style: String) =
         commit(doc.copy(events = doc.events.map { if (it.id in ids) it.copy(style = style) else it }))
 
-    fun setStart(id: Long, ms: Long) = updateEvent(id, null) {
+    fun setStart(id: Long, ms: Long, key: String? = null) = updateEvent(id, key) {
         val s = ms.coerceAtLeast(0); it.copy(start = s, end = maxOf(it.end, s))
     }
 
-    fun setEnd(id: Long, ms: Long) = updateEvent(id, null) {
+    fun setEnd(id: Long, ms: Long, key: String? = null) = updateEvent(id, key) {
         val e = ms.coerceAtLeast(0); it.copy(end = e, start = minOf(it.start, e))
     }
 
@@ -268,25 +277,51 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         val list = doc.events
         val firstIdx = list.indexOfFirst { it.id in ids }
-        commit(Tools.delete(doc, ids))
+        deleteLines(ids)
         selection = emptySet()
         currentId = doc.events.getOrNull(firstIdx.coerceAtMost(doc.events.size - 1))?.id
-        message = "Удалено строк: ${ids.size}"
+    }
+
+    /** Удаляет строки и предлагает вернуть их на место, не трогая правки, сделанные после удаления. */
+    private fun deleteLines(ids: Set<Long>) {
+        val removed = doc.events.withIndex().filter { it.value.id in ids }
+        if (removed.isEmpty()) return
+        commit(Tools.delete(doc, ids))
+        val after = doc
+        val text = if (removed.size == 1) "Строка ${removed[0].index + 1} удалена" else "Удалено строк: ${removed.size}"
+        snack = Snack(text, "Вернуть") {
+            if (doc === after) undo()
+            else {
+                val list = doc.events.toMutableList()
+                val present = list.map { it.id }.toHashSet()
+                for ((i, e) in removed) if (e.id !in present) list.add(i.coerceAtMost(list.size), e)
+                commit(doc.copy(events = list))
+            }
+            currentId = removed[0].value.id
+        }
     }
 
     /** Удаление одной строки свайпом — с кнопкой «Вернуть». */
     fun deleteWithUndo(id: Long) {
         val idx = doc.eventIndex(id)
         if (idx < 0) return
-        commit(Tools.delete(doc, setOf(id)))
+        deleteLines(setOf(id))
         if (currentId == id || currentId == null) currentId = doc.events.getOrNull(idx.coerceAtMost(doc.events.size - 1))?.id
         selection = selection - id
-        snack = Snack("Строка ${idx + 1} удалена", "Вернуть") { undo() }
     }
 
-    /** Сдвиг начала/конца текущей строки на [deltaMs]. */
-    fun nudgeStart(deltaMs: Long) { current?.let { setStart(it.id, it.start + deltaMs) } }
-    fun nudgeEnd(deltaMs: Long) { current?.let { setEnd(it.id, it.end + deltaMs) } }
+    /** Сдвиг начала/конца текущей строки на [deltaMs]; на паузе сразу показываем этот кадр. */
+    fun nudgeStart(deltaMs: Long) {
+        val e = current ?: return
+        setStart(e.id, e.start + deltaMs, "start:${e.id}")
+        if (!isPlaying) current?.let { seekTo(it.start, pause = true) }
+    }
+    fun nudgeEnd(deltaMs: Long) {
+        val e = current ?: return
+        setEnd(e.id, e.end + deltaMs, "end:${e.id}")
+        // на самом конце строки субтитра уже нет — показываем последний кадр с ним
+        if (!isPlaying) current?.let { seekTo(maxOf(it.start, it.end - frameStepMs), pause = true) }
+    }
     val frameStepMs: Long get() = Math.round(frameMs)
 
     fun duplicateSelected() { commit(Tools.duplicate(doc, targetIds())) }
@@ -349,6 +384,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun replaceAll(o: Tools.FindOptions, replacement: String, onlySelected: Boolean) {
         val (d, n) = Tools.replaceAll(doc, o, replacement, if (onlySelected) targetIds() else null)
+        if (n < 0) { message = "Ошибка в строке замены: проверьте номера групп (\$1, \$2…)"; return }
         commit(d)
         message = "Замен: $n"
     }
@@ -414,6 +450,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun actorsExtract(items: List<Actors.Extracted>) {
         commit(Actors.applyExtracted(doc, items))
         message = "Актёров расставлено: ${items.size}"
+    }
+
+    /** Черновик распреда «роль → актёр»: живёт, пока открыт файл, чтобы не пропадал при смене вкладки. */
+    val distribution = mutableStateMapOf<String, String>()
+    var distributionJoiner by mutableStateOf("; ")
+    var distributionSplit by mutableStateOf(false)
+
+    fun applyDistribution() {
+        actorsFromCodes(distribution.toMap(), distributionJoiner, distributionSplit)
+        distribution.clear()
     }
 
     // ---------------- Быстрая расстановка ----------------
@@ -484,12 +530,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun pauseForBackground() { _player?.pause() }
+    fun pauseForBackground() {
+        _player?.pause()
+        if (dirty) writeAutosave(0) // систему могут убить сразу после сворачивания — не ждём
+    }
+
+    /** Во время протягивания прыгаем по ключевым кадрам (быстро), в конце — точно. */
+    fun setScrubbing(on: Boolean) {
+        if (!hasVideo) return
+        player.setSeekParameters(if (on) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+        if (!on) player.seekTo(positionMs)
+    }
 
     fun togglePlay() {
         if (!hasVideo) return
         stopAtMs = null
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) { player.pause(); return }
+        if (player.playbackState == Player.STATE_ENDED) seekTo(0)
+        player.play()
     }
 
     fun playRange(start: Long, end: Long) {
@@ -553,6 +611,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
     }
 
+    /** Файл, который попросили открыть снаружи, пока в редакторе несохранённая работа. */
+    var pendingOpen by mutableStateOf<Uri?>(null)
+
+    fun openExternal(uri: Uri) { if (dirty && screen != Screen.HOME) pendingOpen = uri else openSubtitle(uri) }
+
+    private fun isPersisted(uri: Uri) = ctx.contentResolver.persistedUriPermissions.any { it.uri == uri }
+
+    private fun restoreVideoFor(uri: Uri) {
+        prefs.videoFor(uri.toString())?.let { Uri.parse(it) }?.takeIf(::isPersisted)?.let { setVideo(it) }
+    }
+
     fun openSubtitle(uri: Uri) {
         viewModelScope.launch {
             try {
@@ -563,25 +632,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val (d, fmt) = withContext(Dispatchers.Default) { SubtitleIO.parse(SubtitleIO.decode(bytes), name) }
                 loadDocument(d, uri, name, fmt)
-                prefs.addRecent(uri.toString(), name)
-                recent = prefs.recent()
-                // восстанавливаем видео, привязанное к этому файлу
-                prefs.videoFor(uri.toString())?.let { v ->
-                    val vu = Uri.parse(v)
-                    if (ctx.contentResolver.persistedUriPermissions.any { it.uri == vu }) setVideo(vu)
-                }
+                // без постоянного доступа (файл прислало другое приложение) из «Недавних» он бы не открылся
+                if (isPersisted(uri)) { prefs.addRecent(uri.toString(), name); recent = prefs.recent() }
+                restoreVideoFor(uri)
                 if (fmt == SubFormat.SRT) message = "Открыт SRT. Стили сохранятся только в ASS («Сохранить как…»)."
             } catch (e: Exception) {
                 message = "Не удалось открыть: ${e.message}"
-                prefs.removeRecent(uri.toString()); recent = prefs.recent()
             }
         }
     }
 
-    private fun loadDocument(d: SubtitleDocument, uri: Uri?, name: String, fmt: SubFormat) {
+    private fun loadDocument(d: SubtitleDocument, uri: Uri?, name: String, fmt: SubFormat, saved: Boolean = true) {
+        autosaveJob?.cancel()
+        savedDoc = if (saved) d else null
         history.reset(d)
         applyHistory()
-        dirty = false
+        distribution.clear()
         fileUri = uri; fileName = name; fileFormat = fmt
         currentId = d.events.firstOrNull()?.id
         selection = emptySet()
@@ -633,12 +699,19 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun writeTo(uri: Uri, fmt: SubFormat, onDone: (() -> Unit)?) {
         val snapshot = doc
+        autosaveJob?.cancel()
+        val name = fileName
         viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.Default) { SubtitleIO.encode(snapshot, fmt) }
-                withContext(Dispatchers.IO) { writeBytes(uri, bytes) }
-                if (doc == snapshot) dirty = false
-                clearAutosave()
+                withContext(Dispatchers.IO) {
+                    // запись начинается с обнуления файла: если она сорвётся, останется копия
+                    storeAutosave(snapshot, name, uri.toString())
+                    writeBytes(uri, bytes)
+                }
+                savedDoc = snapshot
+                dirty = doc != snapshot
+                if (dirty) scheduleAutosave() else clearAutosave()
                 message = "Сохранено: $fileName"
                 onDone?.invoke()
             } catch (e: Exception) {
@@ -650,10 +723,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun openRecent(r: RecentFile) = openSubtitle(Uri.parse(r.uri))
     fun removeRecent(r: RecentFile) { prefs.removeRecent(r.uri); recent = prefs.recent() }
 
+    /** SRT не хранит актёров, комментарии и стили — предупреждаем до сохранения. */
+    val srtWouldLoseData: Boolean
+        get() = fileFormat == SubFormat.SRT &&
+            (doc.events.any { it.actor.isNotBlank() || it.isComment || it.style != "Default" } || doc.styles != listOf(AssStyle()))
+
     fun closeDocument() {
         _player?.pause()
+        if (dirty) writeAutosave(0) else hasAutosave = autosaveFile().exists()
         screen = Screen.HOME
-        hasAutosave = autosaveFile().exists()
     }
 
     // ---------------- Автосохранение ----------------
@@ -661,22 +739,27 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private var autosaveJob: Job? = null
     private fun autosaveFile() = File(ctx.filesDir, "autosave.ass")
 
-    private fun scheduleAutosave() {
+    private fun scheduleAutosave() = writeAutosave(4000)
+
+    private fun writeAutosave(delayMs: Long) {
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
-            delay(4000)
+            delay(delayMs)
             val snapshot = doc
             val name = fileName
             val uri = fileUri?.toString()
-            withContext(Dispatchers.IO) {
-                try {
-                    autosaveFile().writeBytes(SubtitleIO.encode(snapshot, SubFormat.ASS))
-                    prefs.autosaveName = name
-                    prefs.autosaveUri = uri
-                } catch (_: Exception) {}
-            }
+            hasAutosave = withContext(Dispatchers.IO) { storeAutosave(snapshot, name, uri) }
         }
     }
+
+    /** Через временный файл: прерванная запись не испортит предыдущую копию. */
+    private fun storeAutosave(d: SubtitleDocument, name: String, uri: String?): Boolean = try {
+        val tmp = File(ctx.filesDir, "autosave.tmp")
+        tmp.writeBytes(SubtitleIO.encode(d, SubFormat.ASS))
+        prefs.autosaveName = name
+        prefs.autosaveUri = uri
+        tmp.renameTo(autosaveFile())
+    } catch (_: Exception) { false }
 
     private fun clearAutosave() {
         autosaveJob?.cancel()
@@ -695,8 +778,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     ctx.contentResolver.persistedUriPermissions.any { it.uri == u }
                 }
                 val name = prefs.autosaveName ?: "Восстановлено.ass"
-                loadDocument(d, origUri, name, SubFormat.fromName(name) ?: SubFormat.ASS)
-                dirty = true
+                loadDocument(d, origUri, name, SubFormat.fromName(name) ?: SubFormat.ASS, saved = false)
+                origUri?.let(::restoreVideoFor)
                 message = "Восстановлено из автосохранения"
             } catch (e: Exception) {
                 message = "Не удалось восстановить: ${e.message}"
@@ -705,6 +788,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun discardAutosave() = clearAutosave()
+
+    // ---------------- Шрифты ----------------
+
+    /** Растёт при изменении набора шрифтов — по нему перерисовывается превью. */
+    var fontsVersion by mutableStateOf(0); private set
+
+    private fun fontsWork(work: () -> String?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { work() }?.let { message = it }
+            fontsVersion++
+        }
+    }
+
+    fun importFonts(uris: List<Uri>) = fontsWork {
+        val n = fonts.import(uris)
+        if (n > 0) "Импортировано шрифтов: $n" else "Не удалось прочитать шрифты (нужны .ttf/.otf/.ttc)"
+    }
+    fun deleteFont(file: String) = fontsWork { fonts.delete(file); null }
 
     // ---------------- Обновления ----------------
 
@@ -759,7 +860,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         try { Updater.install(ctx, file) } catch (e: Exception) { message = "Не удалось запустить установку: ${e.message}" }
     }
 
-    init { checkUpdates(silent = true) }
+    init {
+        fontsWork { fonts.reload(); null }
+        checkUpdates(silent = true)
+    }
 
     override fun onCleared() {
         _player?.release()

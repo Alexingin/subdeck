@@ -121,7 +121,7 @@ object ActorCodes {
         }
         var d = doc.copy(events = out)
         // запоминаем соответствие в файле, чтобы можно было повторить
-        val saved = (load(doc) + clean).entries.joinToString("|") { "${it.key}=${it.value.replace("|", "/").replace("=", "-")}" }
+        val saved = (load(doc) + clean).entries.joinToString("|") { "${esc(it.key)}=${esc(it.value)}" }
         d = d.withInfo(CODES_KEY, saved.ifEmpty { null })
         // список актёров: убираем расписанные роли, добавляем актёров
         val replaced = clean.filter { it.key != it.value }.keys
@@ -130,9 +130,12 @@ object ActorCodes {
         return d to changed
     }
 
+    private fun esc(s: String) = s.replace("%", "%25").replace("|", "%7C").replace("=", "%3D")
+    private fun unesc(s: String) = s.replace("%7C", "|").replace("%3D", "=").replace("%25", "%")
+
     fun load(doc: SubtitleDocument): Map<String, String> =
         doc.info(CODES_KEY)?.split('|')?.mapNotNull {
             val i = it.indexOf('=')
-            if (i > 0) it.substring(0, i).trim() to it.substring(i + 1).trim() else null
+            if (i > 0) unesc(it.substring(0, i).trim()) to unesc(it.substring(i + 1).trim()) else null
         }?.toMap() ?: emptyMap()
 }

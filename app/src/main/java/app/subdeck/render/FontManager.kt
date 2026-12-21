@@ -14,28 +14,32 @@ class FontManager(private val context: Context) {
     private data class Entry(val file: File, val info: FontNames.Info)
 
     private val dir = File(context.filesDir, "fonts").apply { mkdirs() }
-    private var entries: Map<String, List<Entry>> = emptyMap()
-    private val cache = HashMap<String, Typeface>()
+    // reload() работает в фоне, typeface() — при рисовании кадра
+    @Volatile private var entries: Map<String, List<Entry>> = emptyMap()
+    @Volatile private var files: List<Entry> = emptyList()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Typeface>()
 
-    init { reload() }
-
+    /** Читает файлы шрифтов целиком — вызывать не из главного потока. */
     fun reload() {
         val map = HashMap<String, MutableList<Entry>>()
+        val all = mutableListOf<Entry>()
         dir.listFiles()?.forEach { f ->
             val info = FontNames.read(f.readBytes()) ?: FontNames.Info(f.nameWithoutExtension, "Regular", f.nameWithoutExtension)
+            all.add(Entry(f, info))
             map.getOrPut(info.family.lowercase()) { mutableListOf() }.add(Entry(f, info))
             // также доступен по имени файла
             map.getOrPut(f.nameWithoutExtension.lowercase()) { mutableListOf() }.add(Entry(f, info))
         }
         entries = map
+        files = all
         cache.clear()
     }
 
     fun userFamilies(): List<Pair<String, String>> =
-        dir.listFiles()?.mapNotNull { f -> FontNames.read(f.readBytes())?.let { it.fullName to f.name } }?.sortedBy { it.first } ?: emptyList()
+        files.map { it.info.fullName to it.file.name }.sortedBy { it.first }
 
     fun familyNames(): List<String> =
-        (dir.listFiles()?.mapNotNull { FontNames.read(it.readBytes())?.family } ?: emptyList()).distinct().sorted()
+        files.map { it.info.family }.distinct().sorted()
 
     /** Копирует шрифты в память приложения. Возвращает количество импортированных. */
     fun import(uris: List<Uri>): Int {

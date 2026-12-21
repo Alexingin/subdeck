@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -75,9 +76,8 @@ import app.subdeck.core.Tools
 fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
     var editing by remember { mutableStateOf<Pair<String?, AssStyle>?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    var fontsVersion by remember { mutableIntStateOf(0) }
     val usage = remember(vm.doc) { vm.doc.events.groupingBy { it.style }.eachCount() }
-    val userFonts = remember(fontsVersion, vm.message) { vm.fonts.userFamilies() }
+    val userFonts = remember(vm.fontsVersion) { vm.fonts.userFamilies() }
 
     Scaffold(
         contentWindowInsets = screenInsets(),
@@ -96,7 +96,7 @@ fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
             Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(vm.doc.styles, key = { it.name }) { s ->
+            itemsIndexed(vm.doc.styles, key = { i, s -> "$i:${s.name}" }) { _, s -> // имена в файле могут повторяться
                 Card(Modifier.fillMaxWidth().clickable { editing = s.name to s }) {
                     Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -136,7 +136,7 @@ fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
                 FilledTonalButton(onClick = actions.importFonts, modifier = Modifier.padding(vertical = 8.dp)) {
                     Icon(Icons.Default.FontDownload, null); Spacer(Modifier.width(8.dp)); Text("Импортировать шрифты")
                 }
-                val missing = remember(vm.doc, fontsVersion, vm.message) {
+                val missing = remember(vm.doc, vm.fontsVersion) {
                     val have = vm.fonts.familyNames().map { it.lowercase() }.toSet()
                     vm.doc.styles.map { it.fontName }.distinct().filter { it.lowercase() !in have && it.lowercase() !in SYSTEM_FONTS }
                 }
@@ -150,7 +150,7 @@ fun StylesScreen(vm: EditorViewModel, actions: FileActions) {
             items(userFonts, key = { "font:" + it.second }) { (name, file) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f))
-                    IconButton(onClick = { vm.fonts.delete(file); fontsVersion++ }) { Icon(Icons.Default.Delete, "Удалить шрифт") }
+                    IconButton(onClick = { vm.deleteFont(file) }) { Icon(Icons.Default.Delete, "Удалить шрифт") }
                 }
             }
             item { Spacer(Modifier.padding(32.dp)) }

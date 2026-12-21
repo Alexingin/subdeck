@@ -35,7 +35,7 @@ object Updater {
         val c = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/tags/latest")
         c.setRequestProperty("Accept", "application/vnd.github+json")
         val code = c.responseCode
-        if (code == 404) error("Релиз не найден. Если репозиторий приватный — обновления недоступны.")
+        if (code == 404) error("Релиз не найден: возможно, прямо сейчас публикуется новая сборка. Попробуйте через пару минут.")
         if (code != 200) error("GitHub ответил $code")
         val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
         val title = json.optString("name")

@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW || intent?.action == Intent.ACTION_EDIT) {
-            intent.data?.let { vm.openSubtitle(it) }
+            intent.data?.let { vm.openExternal(it) }
         }
     }
 
